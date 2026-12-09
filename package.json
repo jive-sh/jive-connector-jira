@@ -1,24 +1,24 @@
 {
   "$schema": "./package.schema.json",
-  "name": "jive-connector-task-board-jira",
-  "description": "A Jive connector to Jira Cloud: a Convex component that reads boards and tasks through connected Atlassian accounts, implementing jive-abstract-connector-task-board's contract.",
-  "version": "0.2.1",
+  "name": "jive-connector-jira",
+  "description": "A Jive connector to Jira Cloud: a Convex component that reads boards and tasks through connected Atlassian accounts, implementing jive-abstract-resource-provider-task-board's contract.",
+  "version": "0.1.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "jive:cicd:get-config": "jive-connector-task-board cicd get-config",
-    "jive:cicd:build": "jive-connector-task-board cicd build",
-    "jive:cicd:audit": "jive-connector-task-board cicd audit && bun test",
-    "jive:cicd:deploy:plan": "jive-connector-task-board cicd deploy-plan",
-    "jive:cicd:upload-artifacts": "jive-connector-task-board cicd upload-artifacts",
-    "jive:cicd:deploy": "jive-connector-task-board cicd deploy",
-    "codegen": "jive-connector-task-board codegen",
-    "dev": "jive-connector-task-board dev"
+    "jive:cicd:get-config": "jive-connector cicd get-config",
+    "jive:cicd:build": "jive-connector cicd build",
+    "jive:cicd:audit": "jive-connector cicd audit && bun test",
+    "jive:cicd:deploy:plan": "jive-connector cicd deploy-plan",
+    "jive:cicd:upload-artifacts": "jive-connector cicd upload-artifacts",
+    "jive:cicd:deploy": "jive-connector cicd deploy",
+    "codegen": "jive-connector codegen",
+    "dev": "jive-connector dev"
   },
   "dependencies": {
     "effect": "4.1.7",
-    "jive-abstract-connector": "0.8.1",
-    "jive-abstract-connector-task-board": "0.1.4"
+    "jive-abstract-connector": "0.10.0",
+    "jive-abstract-resource-provider-task-board": "0.1.0"
   },
   "peerDependencies": {
     "convex": "^1.48.0"

@@ -1,5 +1,6 @@
 import { Effect, Option, Schema, pipe } from "effect";
 import { REDIRECT_URI, REFRESH_SCOPE, SCOPES } from "../../oauth-app";
+import { credentialFor, READ_ONLY_RESOURCES, type RequestedResource } from "../credential";
 import { jiraPath } from "./apiPath";
 import { decoded, succeeded, unexpected } from "./answers";
 import { JiraFailure } from "./failure";
@@ -36,9 +37,10 @@ const Myself = Schema.fromJsonString(Schema.Struct({ accountId: Schema.String, d
 
 const namesOf = (scope: string): ReadonlyArray<string> => scope.split(/\s+/).filter((name) => name !== "" && name !== REFRESH_SCOPE);
 
-const sameScopes = (scope: string): boolean => {
+/** Exactly the scopes asked for: fewer can't do what was checked, and more would let the credential do what nobody asked. */
+const sameScopes = ({ scope, expected }: { readonly scope: string; readonly expected: ReadonlyArray<string> }): boolean => {
   const given = new Set(namesOf(scope));
-  return given.size === SCOPES.length && SCOPES.every((name) => given.has(name));
+  return given.size === expected.length && expected.every((name) => given.has(name));
 };
 
 const maybeStored = (blob: string) => Schema.decodeUnknownOption(StoredToken)(blob);
@@ -58,11 +60,15 @@ export function* end({ refreshToken, serverOAuth }: { readonly refreshToken: str
   if (!succeeded(answer)) return yield* unexpected({ answer, doing: "ending the sign-in" });
 }
 
-/** Asks the token endpoint, and keeps a token only when it has exactly the read scopes asked for. */
-function* askForToken({ form, doing, client }: {
+/**
+ * Asks the token endpoint, and keeps a token only when it has exactly the `expected` scopes. Today's sign-in and renewal
+ * expect `SCOPES`; a sign-in for requested resources expects `credentialFor`'s scopes (src/component/credential.ts).
+ */
+function* askForToken({ form, doing, client, expected }: {
   readonly form: Readonly<Record<string, string>>;
   readonly doing: string;
   readonly client?: ServerOAuthClient;
+  readonly expected: ReadonlyArray<string>;
 }): Effect.fn.Return<Issued, JiraFailure, JiraHttp> {
   const http = yield* JiraHttp;
   // Measured before the request, so the expiry is never later than Atlassian's.
@@ -72,9 +78,9 @@ function* askForToken({ form, doing, client }: {
   const body = yield* decoded({ schema: TokenAnswer, answer, doing });
   const refreshToken = body.refresh_token;
   if (refreshToken === undefined) return yield* new JiraFailure({ code: "noRefreshToken", message: `${doing}: Atlassian gave no refresh token, so the sign-in can't last; connect Jira again` });
-  if (!sameScopes(body.scope)) {
+  if (!sameScopes({ scope: body.scope, expected })) {
     yield* Effect.ignore(Effect.gen(() => http.revoke(refreshToken, clientParameters(client))));
-    return yield* new JiraFailure({ code: "otherPermissions", message: `${doing}: Atlassian gave other permissions than "${SCOPES.join(" ")}", so the sign-in was ended` });
+    return yield* new JiraFailure({ code: "otherPermissions", message: `${doing}: Atlassian gave other permissions than "${expected.join(" ")}", so the sign-in was ended` });
   }
   return { accessToken: body.access_token, refreshToken, expiresAt: askedAt + body.expires_in * 1000 };
 }
@@ -93,8 +99,8 @@ function* site(accessToken: string): Effect.fn.Return<{ readonly cloudId: string
   return { cloudId: one.id, siteUrl: new URL(one.url).origin };
 }
 
-export function* exchange({ blob }: { readonly blob: string }): Effect.fn.Return<
-  { readonly credential: Credential; readonly account: { readonly id: string; readonly name: string } },
+export function* exchange({ blob, requested }: { readonly blob: string; readonly requested: ReadonlyArray<RequestedResource> }): Effect.fn.Return<
+  { readonly credential: Credential; readonly account: { readonly id: string; readonly name: string }; readonly covers: ReadonlyArray<RequestedResource> },
   JiraFailure,
   JiraHttp
 > {
@@ -116,8 +122,9 @@ export function* exchange({ blob }: { readonly blob: string }): Effect.fn.Return
     return yield* new JiraFailure({ message: `${doing}: Jira did not return a supported authorization` });
   }
   const marker = client === undefined ? {} : { serverOAuth: true as const };
+  const { request } = credentialFor({ requested });
   const { accessToken, refreshToken, expiresAt } = yield* askForToken({
-    form: { grant_type: "authorization_code", ...form }, doing, ...(client === undefined ? {} : { client }),
+    form: { grant_type: "authorization_code", ...form }, doing, expected: request.scopes, ...(client === undefined ? {} : { client }),
   });
   const http = yield* JiraHttp;
   const read = Effect.gen(function* () {
@@ -133,6 +140,8 @@ export function* exchange({ blob }: { readonly blob: string }): Effect.fn.Return
     credential: { blob: JSON.stringify({ accessToken, refreshToken, cloudId, siteUrl, ...marker }), expiresAt, refreshable: true },
     // The same person on another site is another account: its grants name other boards.
     account: { id: `${cloudId}/${account.accountId}`, name: `${account.displayName} at ${new URL(siteUrl).host}` },
+    // Exact scope matching above attests to the two read scopes, which cover both types. The abstract stores the selection.
+    covers: READ_ONLY_RESOURCES,
   };
 }
 
@@ -145,7 +154,7 @@ export function* refresh({ blob }: { readonly blob: string }): Effect.fn.Return<
   const client = serverOAuth === true ? serverOAuthClient() : undefined;
   if (client === null) return yield* new JiraFailure({ message: "Jira's server OAuth client is unavailable" });
   const { accessToken, refreshToken, expiresAt } = yield* askForToken({
-    form: { grant_type: "refresh_token", refresh_token: used }, doing, ...(client === undefined ? {} : { client }),
+    form: { grant_type: "refresh_token", refresh_token: used }, doing, expected: SCOPES, ...(client === undefined ? {} : { client }),
   });
   return { blob: JSON.stringify({ accessToken, refreshToken, cloudId, siteUrl, serverOAuth }), expiresAt, refreshable: true };
 }

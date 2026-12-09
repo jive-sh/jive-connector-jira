@@ -11,6 +11,7 @@
 import type * as boards from "../boards.js";
 import type * as connection from "../connection.js";
 import type * as connector from "../connector.js";
+import type * as credential from "../credential.js";
 import type * as jira_answers from "../jira/answers.js";
 import type * as jira_apiPath from "../jira/apiPath.js";
 import type * as jira_boards from "../jira/boards.js";
@@ -36,6 +37,7 @@ const fullApi: ApiFromModules<{
   boards: typeof boards;
   connection: typeof connection;
   connector: typeof connector;
+  credential: typeof credential;
   "jira/answers": typeof jira_answers;
   "jira/apiPath": typeof jira_apiPath;
   "jira/boards": typeof jira_boards;

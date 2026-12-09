@@ -1,5 +1,6 @@
 import { Effect, Layer, pipe } from "effect";
 import { jiraIdentity } from "../../identity";
+import { credentialFor, READ_ONLY_RESOURCES, type RequestedResource } from "../credential";
 import type { JiraFailure } from "./failure";
 import * as boards from "./boards";
 import { jiraHttpLayer, type AtlassianAddresses } from "./http/impl";
@@ -21,12 +22,17 @@ export const jiraSystem = (addresses: () => AtlassianAddresses) => {
   const run = <A>(step: () => Effect.fn.Return<A, JiraFailure, JiraHttp>): Effect.Effect<A, JiraFailure> => pipe(Effect.gen(step), Effect.provide(Layer.suspend(() => jiraHttpLayer(addresses()))));
   return {
     system: jiraIdentity.system,
+    legacyResources: READ_ONLY_RESOURCES,
+    credentialFor: (input: { readonly requested: ReadonlyArray<RequestedResource> }) => {
+      const { request, warning } = credentialFor(input);
+      return { request: { scopes: [...request.scopes], parameters: {} }, warning };
+    },
     refusals: {
       otherPermissions: "Atlassian gave other permissions than the read scopes; the sign-in was ended",
       noRefreshToken: "Atlassian gave no refresh token; connect Jira again",
       insecureAddress: "Atlassian's address isn't HTTPS, so nothing was sent",
     },
-    exchange: (input: { readonly blob: string }) => run(() => signIn.exchange(input)),
+    exchange: (input: { readonly blob: string; readonly requested: ReadonlyArray<RequestedResource> }) => run(() => signIn.exchange(input)),
     refresh: (input: { readonly blob: string }) => run(() => signIn.refresh(input)),
     end: (input: { readonly token: JiraToken }) => run(() => signIn.end(input.token)),
     tokenOf: (blob: string): JiraToken => signIn.tokenOf(blob),

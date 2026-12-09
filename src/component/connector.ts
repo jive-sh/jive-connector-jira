@@ -1,5 +1,5 @@
 import { defineConnector } from "jive-abstract-connector";
-import { taskBoard } from "jive-abstract-connector-task-board";
+import { taskBoard } from "jive-abstract-resource-provider-task-board";
 import { ATLASSIAN } from "./jira/http/impl";
 import type { JiraToken } from "./jira/http/interface";
 import { jiraSystem } from "./jira/system";

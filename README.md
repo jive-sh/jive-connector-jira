@@ -1,4 +1,4 @@
-# jive-connector-task-board-jira
+# jive-connector-jira
 
 Lets an organization's workflows and pipelines read Jira Cloud through [Jive](https://jive.sh) without ever holding a
 Jira credential, and without any way to change Jira. It is a
@@ -22,7 +22,7 @@ const task = await ctx.runAction(components.taskBoardJira.tasks.get, {
 ```
 
 It implements the task-board provider of
-[jive-abstract-connector-task-board](https://github.com/jive-sh/jive-abstract-connector-task-board), where the
+[jive-abstract-resource-provider-task-board](https://github.com/jive-sh/jive-abstract-resource-provider-task-board), where the
 functions' arguments and answers are declared. What checks grants and seals the sign-in is
 [jive-abstract-connector](https://github.com/jive-sh/jive-abstract-connector).
 
@@ -32,7 +32,7 @@ functions' arguments and answers are declared. What checks grants and seals the 
 // convex/convex.config.ts
 import { defineApp } from "convex/server";
 import { v } from "convex/values";
-import taskBoardJira from "jive-connector-task-board-jira/convex.config.js";
+import taskBoardJira from "jive-connector-jira/convex.config.js";
 
 const app = defineApp({ env: { CONNECTION_KEY: v.optional(v.string()) } });
 app.use(taskBoardJira, { env: { CONNECTION_KEY: app.env.CONNECTION_KEY } });
@@ -40,6 +40,10 @@ export default app;
 ```
 
 `CONNECTION_KEY` is `<version>:<base64 of 32 random bytes>`. Without a usable one nothing connects.
+
+The component's name is `taskBoardJira`, the name it had before the package was renamed, so an app mounts it there and
+its tables keep the connections already in them. The mount holds `accountAdmission`, `connections`, `connectionUses`, and `grants` from
+[`connectionTables`](https://github.com/jive-sh/jive-abstract-connector). Nothing read from Jira is stored.
 
 An app can set the component environment variable `REQUIRE_ACCOUNT_ACTIVATION` to `"true"` to stage a migration
 from one account per organization. A same-account reconnect keeps its connection ID. Before enabling additional
@@ -73,8 +77,9 @@ A **board** is a Jira project and a **task** is an issue. A board's id is the pr
 
 Each of these alone keeps Jira unchanged:
 
-1. **The sign-in** asks Atlassian for `read:jira-work` and `read:jira-user`. A sign-in that comes back with any other
-   permission, at the start or at a renewal, is ended instead of kept.
+1. **The sign-in** asks Atlassian for `read:jira-work` and `read:jira-user`, the scopes `credentialFor` gives for
+   reading boards and tasks. A sign-in that comes back with any other permission, at the start or at a renewal, is
+   ended instead of kept.
 2. **The grants.** `read` is the only permission the connector has, so `connection.allow` can't give `write`, which every
    write needs.
 3. **The code.** Every write answers `the Jira connector is read only` without asking Jira.
@@ -89,7 +94,7 @@ Nothing read from Jira is stored, and an error never repeats what Jira wrote.
 It brings back Atlassian's one-time code and never a token: the component exchanges the code, so the token first exists
 sealed inside the component. The code is useless without the PKCE verifier sent with it.
 
-Atlassian gives an app a client id only when somebody registers it, so the sign-in uses the app of
+The extension sign-in uses the app of
 [Atlassian's own VS Code extension](https://github.com/atlassian/atlascode/blob/main/src/atlclients/strategyData.ts),
 a public client with no secret. So **Atlassian's page names that extension, not Jive**, and:
 
@@ -100,12 +105,49 @@ a public client with no secret. So **Atlassian's page names that extension, not 
   renew and has to be connected again.
 - A connection is for one Jira site. A sign-in that reaches several is ended: the consent page doesn't say which was meant.
 
+An installing server can use its own registered app instead. Supply `JIRA_OAUTH_CLIENT_ID`,
+`JIRA_OAUTH_CLIENT_SECRET`, and `JIRA_OAUTH_REDIRECT_URI` to the component. The redirect URI must match the
+server's registered HTTPS OAuth callback. Both clients request the same read scopes.
+
 The access token lasts about an hour. The component renews it with a refresh token that works once and ends after 90 days
 without use.
 
+## Signing in for chosen resources
+
+A connector page starts each new sign-in with both resources unchecked. Checking `board` or `task` requests
+the connector's `read` permission for that resource type. `credentialFor` gives the Atlassian OAuth 2.0 (3LO)
+scopes and warning. Both types use the same scopes because Atlassian's classic read scope covers projects and issues.
+
+```ts
+import { credentialFor } from "jive-connector-jira";
+
+const { request, warning } = credentialFor({ requested: [{ provider: "task-board", resourceType: "task" }] });
+// request.scopes: ["read:jira-work", "read:jira-user"]
+```
+
+| Checked | Scopes | Warning |
+| --- | --- | --- |
+| `board`, `task`, or both | `read:jira-work`, `read:jira-user` | This Jira sign-in can read every project and issue the account can see and read the names and email addresses of the site's people, as far as the account's own Jira permissions allow. |
+
+`connection.request({ requested })` previews the scopes and warning. When replacing a sign-in, include its connection
+ID and organization in `replacing`; the component appends the name of each resource the replacement drops.
+Pass the selection to `connection.connect` after consent. The exchange checks that Atlassian returned exactly the
+planned scopes and the connection serves only the checked types, subject to its grants.
+
+`read:jira-work` covers reading projects and issues. The sign-in also reads `GET /rest/api/3/myself` with
+`read:jira-user`. The OAuth driver adds `offline_access` for refresh. The component checks the same read scopes on
+renewal. See [Atlassian's classic scopes](https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/).
+
+The full task-board provider also declares `write`. Adding writes would need `manage:jira-project` to rename or
+archive projects and `write:jira-work` to create, edit, transition or delete issues. Permanently deleting a project
+would require `manage:jira-configuration`. The provider's board creation spec holds a name, so the gate has no
+project key to authorize. The Jira connector refuses writes in this release. See the
+[project](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-projects/) and
+[issue](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/) endpoint references.
+
 ## Open questions
 
-Nobody has connected a real account yet, so these are not known:
+The repository tests use a fake Jira. The following questions need evidence from the real OAuth app.
 
 - What the consent page shows, and whether Atlassian accepts that app's read scopes without its write ones. Its token
   endpoint does accept the app without a secret.
@@ -121,3 +163,24 @@ Nobody has connected a real account yet, so these are not known:
 - `bun run jive:cicd:build` builds the package and checks it implements the contract; `bun run jive:cicd:audit` pushes
   `example/convex` to a local backend and runs the tests, which use a fake Jira and no account.
 - A push to `main` publishes the version in `package.json`.
+
+## Moving from jive-connector-task-board-jira
+
+Replace `jive-connector-task-board-jira` 0.2.1 with `jive-connector-jira` 0.1.0. Keep the `taskBoardJira` mount
+and its `CONNECTION_KEY` to retain its tables and sealed connections. The connector reads pre-redesign connections
+as having both read types enabled.
+
+1. **The dependency** in `package.json`: `"jive-connector-task-board-jira": "0.2.1"` becomes
+   `"jive-connector-jira": "0.1.0"`.
+2. **The imports**: `jive-connector-task-board-jira/convex.config.js` becomes `jive-connector-jira/convex.config.js`
+   in `convex.config.ts`, and `jiraIdentity` and `jiraOAuth` are imported from `jive-connector-jira`.
+3. **The sign-in call.** Carry the selected types to the OAuth callback and pass them as `requested` to
+   `connection.connect`. The legacy extension path can pass both types to retain its fixed read behavior. For the
+   connector page, pass the existing connection ID and organization in the replacement preview.
+4. **The mount.** Keep the `taskBoardJira` key in `installConnectors`' `components` and the `installed.ts` entry.
+   On `@jive-sh/server`, keep `app.use(taskBoardJira, { name: "taskBoardJira", ... })` and the component environment
+   mapping. Update the test imports that load the package directly. Regenerate the installing app's component API
+   and update its lockfile.
+
+In `jive-sh-organization`, update the npm trusted-publishing target in `src/convex/npmTrustTargets.json` to the new
+package and repository names and retain its repository ID.

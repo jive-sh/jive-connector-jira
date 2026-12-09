@@ -8,3 +8,5 @@ package.schema.json
 example/convex/_generated
 # Commit messages, written to a file
 .messages
+# Local scratch: the audit's HOME, commit messages, downloaded references
+.scratch/

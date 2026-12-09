@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { convexTest, type TestConvex } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import { Effect } from "effect";
+import { READ_ONLY_RESOURCES } from "../src/component/credential";
 import schema from "../src/component/schema";
 import { jiraSystem } from "../src/component/jira/system";
 import { jiraHttpLayer } from "../src/component/jira/http/impl";
@@ -26,7 +27,8 @@ let connection: string;
 
 const run = (name: string, args: Record<string, unknown>) => t.action(makeFunctionReference<"action">(name), args);
 const query = (name: string, args: Record<string, unknown>) => t.query(makeFunctionReference<"query">(name), args);
-const connectTo = (reach: ReadonlyArray<string>, organization = "org", blob = BROUGHT) => run("connection:connect", { organization, reach: [...reach], blob });
+const connectTo = (reach: ReadonlyArray<string>, organization = "org", blob = BROUGHT) =>
+  run("connection:connect", { requested: [...READ_ONLY_RESOURCES], organization, reach: [...reach], blob });
 const allow = (grants: ReadonlyArray<{ readonly resourceType: string; readonly instance: string; readonly permission: string; readonly immutableId?: string }>) =>
   t.mutation(makeFunctionReference<"mutation">("connection:allow"), { connection, organization: "org", holder: CALLER.holder, grants: [...grants] });
 const readTasks = (instance = "*") => ({ resourceType: "task", instance, permission: "read" });
@@ -68,6 +70,39 @@ const WRITES = [
   { name: "tasks:update", args: { id: "abc/abc-1", changes: { status: "Done" } } },
   { name: "tasks:remove", args: { id: "abc/abc-1" } },
 ];
+
+describe("requested resources", () => {
+  test("warns about the dropped board on replacement and keeps only the checked task", async () => {
+    const requested = READ_ONLY_RESOURCES.filter(({ resourceType }) => resourceType === "task");
+    const replacing = { connection, organization: "org" };
+    const offers = await query("connection:offers", {});
+    const board = offers.find((item: { resourceType: string }) => item.resourceType === "board");
+    expect(board).toMatchObject({ permissions: ["read"] });
+    const base = await query("connection:request", { requested });
+    expect(base).toMatchObject({ status: "ready", request: { scopes: ["read:jira-work", "read:jira-user"], parameters: {} } });
+    expect(await query("connection:request", { requested, replacing })).toEqual({
+      ...base,
+      warning: `${base.warning} If you replace this sign-in, you’ll lose access to ${board.label}.`,
+    });
+
+    expect(await run("connection:connect", { requested, organization: "org", reach: ["*"], blob: BROUGHT }))
+      .toMatchObject({ status: "connected", connection });
+    expect(await query("connection:forOrganization", { organization: "org" })).toMatchObject([{ connection, resources: requested }]);
+    await allow([readBoards(), readTasks()]);
+    jira.issues = [issue("ABC-1")];
+    expect(await getBoard("abc")).toEqual({ status: "refused", reason: `${board.label} isn't enabled on this connection` });
+    expect(await getTask("abc/abc-1")).toMatchObject({ status: "found" });
+  });
+
+  test("keeps both read types available on a pre-redesign connection", async () => {
+    await t.run(async (ctx) => {
+      const [row] = await ctx.db.query("connections").collect();
+      await ctx.db.patch(row!._id, { resources: undefined });
+    });
+    expect(await query("connection:forOrganization", { organization: "org" }))
+      .toMatchObject([{ connection, resources: READ_ONLY_RESOURCES }]);
+  });
+});
 
 describe("read only", () => {
   test("no connection has a grant of write to give", async () => {
