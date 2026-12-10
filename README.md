@@ -166,12 +166,12 @@ The repository tests use a fake Jira. The following questions need evidence from
 
 ## Moving from jive-connector-task-board-jira
 
-Replace `jive-connector-task-board-jira` 0.2.1 with `jive-connector-jira` 0.1.1. Keep the `taskBoardJira` mount
+Replace `jive-connector-task-board-jira` 0.2.1 with `jive-connector-jira` 0.1.2. Keep the `taskBoardJira` mount
 and its `CONNECTION_KEY` to retain its tables and sealed connections. The connector reads pre-redesign connections
 as having both read types enabled.
 
 1. **The dependency** in `package.json`: `"jive-connector-task-board-jira": "0.2.1"` becomes
-   `"jive-connector-jira": "0.1.1"`.
+   `"jive-connector-jira": "0.1.2"`.
 2. **The imports**: `jive-connector-task-board-jira/convex.config.js` becomes `jive-connector-jira/convex.config.js`
    in `convex.config.ts`, and `jiraIdentity` and `jiraOAuth` are imported from `jive-connector-jira`.
 3. **The sign-in call.** Carry the selected types to the OAuth callback and pass them as `requested` to
