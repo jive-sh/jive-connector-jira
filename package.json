@@ -2,7 +2,7 @@
   "$schema": "./package.schema.json",
   "name": "jive-connector-jira",
   "description": "A Jive connector to Jira Cloud: a Convex component that reads boards and tasks through connected Atlassian accounts, implementing jive-abstract-resource-provider-task-board's contract.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "effect": "4.1.7",
-    "jive-abstract-connector": "0.10.0",
+    "jive-abstract-connector": "0.10.1",
     "jive-abstract-resource-provider-task-board": "0.1.0"
   },
   "peerDependencies": {
