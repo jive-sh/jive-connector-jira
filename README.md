@@ -5,20 +5,21 @@ Jira credential, and without any way to change Jira. It is a
 [Convex component](https://docs.convex.dev/components): the component keeps one person's Atlassian sign-in sealed, and
 every use of it is one function call, checked against a grant before Jira is asked anything.
 
-A workflow that reads Jira usually holds an API token, which can do everything the person who made it can do, writes
-included. Here it holds nothing. It asks for one task or one board, the component reads it, and a workflow without a
-grant on that task or board is refused.
+A workflow declares a named `task` or `board` with `read` permission. For example, its Jive organization can bind
+the name `issue` to the task `abc/abc-12` on its own Jira connector. The workflow never receives a Jira token.
+
+An organization can also call the component directly for a verified member. Here the member's account needs
+its own `read` grant on the task.
 
 ```ts
-// An installing app's function: one task, for a workflow allowed to read it.
 const task = await ctx.runAction(components.taskBoardJira.tasks.get, {
-  connection,                                             // from connection.connect
-  caller: { holder: "workflow:acme/triage", organization: "acme" }, // who asks, as the app verified it
+  connection,
+  caller: { holder: "account:1234", organization: "acme" },
   id: "abc/abc-12",
 });
 // { status: "found", resource: { id: "abc/abc-12", key: "ABC-12", board: "abc", title, description, status, assignee, url, updatedAt } }
 // { status: "missing" }
-// { status: "refused", reason: "workflow:acme/triage has no grant of \"read\" on the task \"abc/abc-12\"" }
+// { status: "refused", reason: "account:1234 has no grant of \"read\" on the task \"abc/abc-12\"" }
 ```
 
 It implements the task-board provider of
@@ -71,7 +72,7 @@ A **board** is a Jira project and a **task** is an issue. A board's id is the pr
 - **A grant may pin Jira's own id** of the issue or project (`immutableId`). Any matching pinned grant can authorize it;
   whatever else later has the key is missing, unless another matching grant has no pin.
 - **A moved issue and a renamed project are missing under their old keys,** although Jira would answer with the new one:
-  a grant names the old board.
+  the requested key must match the project or issue Jira returns.
 
 ## Read only
 
