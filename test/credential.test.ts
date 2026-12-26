@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { taskBoard } from "jive-abstract-resource-provider-task-board";
+import { taskBoard } from "jive-resource-provider-task-board";
 import { credentialFor, credentialForTaskBoardContract, functionCalls, READ_ONLY_RESOURCES } from "../src/component/credential";
 import { SCOPES } from "../src/oauth-app";
 

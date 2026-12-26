@@ -102,6 +102,18 @@ describe("requested resources", () => {
     expect(await query("connection:forOrganization", { organization: "org" }))
       .toMatchObject([{ connection, resources: READ_ONLY_RESOURCES }]);
   });
+
+  test("connection.schema describes the read-only task-board provider", async () => {
+    expect(await query("connection:schema", {})).toEqual([
+      expect.objectContaining({
+        provider: "task-board",
+        resourceTypes: [
+          expect.objectContaining({ name: "board", module: "boards", permissions: ["read"] }),
+          expect.objectContaining({ name: "task", module: "tasks", permissions: ["read"] }),
+        ],
+      }),
+    ]);
+  });
 });
 
 describe("read only", () => {

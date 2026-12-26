@@ -23,7 +23,7 @@ const task = await ctx.runAction(components.taskBoardJira.tasks.get, {
 ```
 
 It implements the task-board provider of
-[jive-abstract-resource-provider-task-board](https://github.com/jive-sh/jive-abstract-resource-provider-task-board), where the
+[jive-resource-provider-task-board](https://github.com/jive-sh/jive-resource-provider-task-board), where the
 functions' arguments and answers are declared. What checks grants and seals the sign-in is
 [jive-abstract-connector](https://github.com/jive-sh/jive-abstract-connector).
 
