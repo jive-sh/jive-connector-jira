@@ -4,13 +4,18 @@ import { ATLASSIAN } from "./jira/http/impl";
 import type { JiraToken } from "./jira/http/interface";
 import { jiraSystem } from "./jira/system";
 
+type TaskBoardTypes = (typeof taskBoard)["resourceTypes"];
+type ReadOnly<Type> = Omit<Type, "permissions"> & { readonly permissions: readonly ["read"] };
+
 const { board, task } = taskBoard.resourceTypes;
 
 /**
  * The task-board provider with `read` its only permission. `create`, `update` and `remove` still need `write`, which
  * `connection.allow` then has none of to give, so the gate refuses every write before the credential is opened.
  */
-const readOnlyTaskBoard = {
+const readOnlyTaskBoard: Omit<typeof taskBoard, "resourceTypes"> & {
+  readonly resourceTypes: { readonly board: ReadOnly<TaskBoardTypes["board"]>; readonly task: ReadOnly<TaskBoardTypes["task"]> };
+} = {
   ...taskBoard,
   resourceTypes: {
     board: { ...board, permissions: ["read"] as const },

@@ -60,6 +60,10 @@ export class FakeJira {
   emptyPage = false;
   /** Answers every read of Jira's own API with this status. */
   broken: { readonly status: number; readonly headers?: Readonly<Record<string, string>> } | null = null;
+  /** What every call made with the sign-in's token is answered with, however good the token. */
+  everyCall: (() => Response) | undefined;
+  /** The error Atlassian answers a refresh token it no longer takes with. */
+  refreshRefusal: { readonly error: string; readonly error_description: string } = { error: "invalid_grant", error_description: "Unknown or invalid refresh token." };
   sitesBroken = false;
   revokeBroken = false;
   serverOAuth?: { clientId: string; clientSecret: string; redirectUri: string };
@@ -84,6 +88,12 @@ export class FakeJira {
     return this.seen.filter(({ method }) => method !== "GET").map(({ path }) => path);
   }
 
+  /** Ends every sign-in, as a person does on Atlassian's own page. */
+  endSignIns(): void {
+    this.accessTokens.clear();
+    this.refreshTokens.clear();
+  }
+
   private issueToken(): Response {
     const access_token = `access-token-${this.next}`;
     const refresh_token = `refresh-token-${this.next}`;
@@ -100,6 +110,7 @@ export class FakeJira {
     this.seen.push({ method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), authorization, body });
     if (request.method === "POST" && url.pathname === "/oauth/token") return this.token(JSON.parse(body));
     if (request.method === "POST" && url.pathname === "/oauth/revoke") return this.revoke(JSON.parse(body));
+    if (this.everyCall !== undefined) return this.everyCall();
     if (authorization === null || !this.accessTokens.has(authorization.replace(/^Bearer /, ""))) return Response.json({ code: 401, message: JIRA_WROTE }, { status: 401 });
     if (url.pathname === "/oauth/token/accessible-resources") return this.sitesBroken ? new Response(null, { status: 500 }) : Response.json(this.sites);
     const site = `/ex/jira/${CLOUD_ID}/rest/api/3/`;
@@ -114,7 +125,7 @@ export class FakeJira {
     if (!this.acceptsClient(form)) return Response.json({ error: "invalid_client" }, { status: 401 });
     if (form["grant_type"] === "refresh_token") {
       // Single use, as Atlassian's rotating refresh tokens are.
-      return this.refreshTokens.delete(form["refresh_token"] ?? "") ? this.issueToken() : Response.json({ error: "unauthorized_client", error_description: "refresh_token is invalid" }, { status: 403 });
+      return this.refreshTokens.delete(form["refresh_token"] ?? "") ? this.issueToken() : Response.json(this.refreshRefusal, { status: 403 });
     }
     const right = form["grant_type"] === "authorization_code" && form["code"] === CODE && form["code_verifier"] === VERIFIER && form["redirect_uri"] === (form["client_id"] === CLIENT_ID ? REDIRECT : this.serverOAuth?.redirectUri);
     return right ? this.issueToken() : Response.json({ error: "invalid_request", error_description: "authorization_code is invalid" }, { status: 400 });

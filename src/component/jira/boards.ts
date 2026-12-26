@@ -25,12 +25,12 @@ const boardOf = (token: JiraToken, { key, name }: typeof Project.Type): Board =>
 interface Named {
   readonly token: JiraToken;
   readonly parts: Parts;
-  /** Jira's own ids the grants pin; null when a matching grant has no pin. */
-  readonly immutableIds: ReadonlyArray<string> | null;
+  /** Jira's own ids the grants pin; none when a matching grant has no pin. */
+  readonly maybeImmutableIds: Option.Option<ReadonlyArray<string>>;
 }
 
 /** The project with exactly this key. Jira answers a project's old key with the project, which no grant of the old key names. */
-export function* found({ token, parts, immutableIds }: Named): Effect.fn.Return<Option.Option<Board>, JiraFailure, JiraHttp> {
+export function* found({ token, parts, maybeImmutableIds }: Named): Effect.fn.Return<Option.Option<Board>, JiraFailure, JiraHttp> {
   const doing = "reading the board";
   const maybeKey = projectKeyOf(parts["board"]);
   if (Option.isNone(maybeKey)) return Option.none();
@@ -39,7 +39,8 @@ export function* found({ token, parts, immutableIds }: Named): Effect.fn.Return<
   if (isMissing(answer)) return Option.none();
   if (!succeeded(answer)) return yield* unexpected({ answer, doing });
   const project = yield* decoded({ schema: ProjectAnswer, answer, doing });
-  return project.key === maybeKey.value && (immutableIds === null || immutableIds.includes(project.id)) ? Option.some(boardOf(token, project)) : Option.none();
+  const accepted = Option.match(maybeImmutableIds, { onNone: () => true, onSome: (pinned) => pinned.includes(project.id) });
+  return project.key === maybeKey.value && accepted ? Option.some(boardOf(token, project)) : Option.none();
 }
 
 export function* get(named: Named): Effect.fn.Return<{ readonly status: "found"; readonly resource: Board } | { readonly status: "missing" }, JiraFailure, JiraHttp> {

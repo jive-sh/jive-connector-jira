@@ -11,7 +11,7 @@ import { clientParameters, serverOAuthClient, type ServerOAuthClient } from "./o
 
 export interface Credential {
   readonly blob: string;
-  readonly expiresAt: number | null;
+  readonly maybeExpiresAt: Option.Option<number>;
   readonly refreshable: boolean;
 }
 
@@ -32,6 +32,14 @@ const TokenAnswer = Schema.fromJsonString(Schema.Struct({
   expires_in: Schema.Number,
   scope: Schema.String,
 }));
+const TokenRefusal = Schema.fromJsonString(Schema.Struct({ error: Schema.String, error_description: Schema.optionalKey(Schema.String) }));
+/**
+ * Atlassian documents `invalid_grant` for a refresh token it no longer takes. Its users also get `unauthorized_client`,
+ * the word for a client that may not renew at all, with the description that says it is the token
+ * (https://community.developer.atlassian.com/t/getting-error-as-refresh-token-is-invalid-when-trying-to-renew-the-access-token-after-1hr-expiry/61553).
+ */
+const endsGrant = ({ error, error_description }: typeof TokenRefusal.Type): boolean =>
+  error === "invalid_grant" || (error === "unauthorized_client" && error_description === "refresh_token is invalid");
 const Sites = Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String, url: Schema.String, scopes: Schema.Array(Schema.String) })));
 const Myself = Schema.fromJsonString(Schema.Struct({ accountId: Schema.String, displayName: Schema.String }));
 
@@ -74,7 +82,13 @@ function* askForToken({ form, doing, client, expected }: {
   // Measured before the request, so the expiry is never later than Atlassian's.
   const askedAt = Date.now();
   const answer = yield* http.oauthToken({ ...clientParameters(client), ...form });
-  if (!succeeded(answer)) return yield* new JiraFailure({ message: `${doing}: Atlassian refused (HTTP ${answer.status}); connect Jira again` });
+  if (!succeeded(answer)) {
+    const maybeRefusal = Schema.decodeUnknownOption(TokenRefusal)(answer.text);
+    return yield* new JiraFailure({
+      message: `${doing}: Atlassian refused (HTTP ${answer.status}); connect Jira again`,
+      ...(Option.isSome(maybeRefusal) && endsGrant(maybeRefusal.value) ? { signInExpired: true as const } : {}),
+    });
+  }
   const body = yield* decoded({ schema: TokenAnswer, answer, doing });
   const refreshToken = body.refresh_token;
   if (refreshToken === undefined) return yield* new JiraFailure({ code: "noRefreshToken", message: `${doing}: Atlassian gave no refresh token, so the sign-in can't last; connect Jira again` });
@@ -137,7 +151,7 @@ export function* exchange({ blob, requested }: { readonly blob: string; readonly
   // A connection is stored only with its account and site, so a sign-in without them isn't left behind.
   const { cloudId, siteUrl, account } = yield* pipe(read, Effect.tapError(() => Effect.ignore(Effect.gen(() => end({ refreshToken, ...marker })))));
   return {
-    credential: { blob: JSON.stringify({ accessToken, refreshToken, cloudId, siteUrl, ...marker }), expiresAt, refreshable: true },
+    credential: { blob: JSON.stringify({ accessToken, refreshToken, cloudId, siteUrl, ...marker }), maybeExpiresAt: Option.some(expiresAt), refreshable: true },
     // The same person on another site is another account: its grants name other boards.
     account: { id: `${cloudId}/${account.accountId}`, name: `${account.displayName} at ${new URL(siteUrl).host}` },
     // Exact scope matching above attests to the two read scopes, which cover both types. The abstract stores the selection.
@@ -156,5 +170,5 @@ export function* refresh({ blob }: { readonly blob: string }): Effect.fn.Return<
   const { accessToken, refreshToken, expiresAt } = yield* askForToken({
     form: { grant_type: "refresh_token", refresh_token: used }, doing, expected: SCOPES, ...(client === undefined ? {} : { client }),
   });
-  return { blob: JSON.stringify({ accessToken, refreshToken, cloudId, siteUrl, serverOAuth }), expiresAt, refreshable: true };
+  return { blob: JSON.stringify({ accessToken, refreshToken, cloudId, siteUrl, serverOAuth }), maybeExpiresAt: Option.some(expiresAt), refreshable: true };
 }

@@ -229,7 +229,7 @@ describe("a permission missing", () => {
   });
 
   test.each<{ readonly status: number; readonly reason: string; readonly headers?: Readonly<Record<string, string>> }>([
-    { status: 401, reason: "connect Jira again" },
+    { status: 401, reason: "sign in again" },
     { status: 403, reason: "has no permission" },
     { status: 500, reason: "Jira refused (HTTP 500)" },
     { status: 302, reason: "Jira refused (HTTP 302)", headers: { location: "https://example.com/" } },
@@ -710,5 +710,57 @@ describe("the sign-in", () => {
     expect(await query("connection:ofOrganization", { organization: "org" })).toMatchObject({ status: "refused" });
     expect(await run("tasks:get", { connection: second.connection, caller: CALLER, id: "abc/abc-1" })).toMatchObject({ status: "refused" });
     expect(await getTask("abc/abc-1")).toMatchObject({ status: "found" });
+  });
+});
+
+describe("the account's status", () => {
+  const status = async () => (await query("connection:forOrganization", { organization: "org" }))[0].status;
+  const endsSoon = () => t.run(async (ctx) => {
+    for (const one of await ctx.db.query("connections").collect()) await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 });
+  });
+  beforeEach(async () => {
+    jira.issues = [issue("ABC-1")];
+    await allow([readTasks()]);
+  });
+
+  test("is expired once Jira refuses the token, until the person signs in again", async () => {
+    expect(await status()).toEqual({ _tag: "Connected" });
+    jira.endSignIns();
+    expect(await getTask("abc/abc-1")).toMatchObject({ status: "refused", reason: expect.stringContaining("sign in again") });
+    expect(await status()).toEqual({ _tag: "SignInExpired" });
+    expect(await connectTo(["*"])).toMatchObject({ status: "connected", connection });
+    expect(await status()).toEqual({ _tag: "Connected" });
+  });
+
+  test.each([
+    { error: "invalid_grant", error_description: "Unknown or invalid refresh token." },
+    { error: "unauthorized_client", error_description: "refresh_token is invalid" },
+  ])("is expired once Atlassian answers a renewal $error, $error_description", async (refusal) => {
+    await endsSoon();
+    jira.endSignIns();
+    jira.refreshRefusal = refusal;
+    expect(await getTask("abc/abc-1")).toMatchObject({ status: "refused", reason: expect.stringContaining("sign in again") });
+    expect(await status()).toEqual({ _tag: "SignInExpired" });
+  });
+
+  test("stays connected when Atlassian refuses the client, or can't renew", async () => {
+    await endsSoon();
+    jira.endSignIns();
+    jira.refreshRefusal = { error: "unauthorized_client", error_description: "the client may not use this grant" };
+    expect(await getTask("abc/abc-1")).toMatchObject({ status: "refused" });
+    jira.tokenBroken = true;
+    expect(await getTask("abc/abc-1")).toMatchObject({ status: "refused" });
+    expect(await status()).toEqual({ _tag: "Connected" });
+  });
+
+  test.each([
+    { name: "a missing scope", answer: () => Response.json({ code: 401, message: "Unauthorized; scope does not match" }, { status: 401 }) },
+    { name: "a missing permission", answer: () => Response.json({ errorMessages: [JIRA_WROTE] }, { status: 403 }) },
+    { name: "a rate limit", answer: () => new Response(null, { status: 429, headers: { "retry-after": "30" } }) },
+    { name: "an outage", answer: () => new Response(null, { status: 503 }) },
+  ])("stays connected after $name", async ({ answer }) => {
+    jira.everyCall = answer;
+    expect(await getTask("abc/abc-1")).toMatchObject({ status: "refused" });
+    expect(await status()).toEqual({ _tag: "Connected" });
   });
 });

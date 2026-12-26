@@ -113,6 +113,10 @@ server's registered HTTPS OAuth callback. Both clients request the same read sco
 The access token lasts about an hour. The component renews it with a refresh token that works once and ends after 90 days
 without use.
 
+## Account status
+
+`connection.forOrganization` answers each account's `status`: `Connected` or `SignInExpired`. A sign-in expires when Jira answers a call with HTTP 401, or Atlassian refuses a renewal because the refresh token is no longer valid ([Atlassian's refresh tokens](https://developer.atlassian.com/cloud/oauth/getting-started/refresh-tokens/)). The person signs in again to clear it. A 401 that says the scope doesn't match, a missing permission (403 or 404), a rate limit (429), an outage or a timeout changes nothing. The status changes when a call finds out: nothing asks Atlassian on a schedule.
+
 ## Signing in for chosen resources
 
 A connector page starts each new sign-in with both resources unchecked. Checking `board` or `task` requests

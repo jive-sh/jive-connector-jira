@@ -73,11 +73,11 @@ function* taskOf({ token, key, issue, doing }: {
 }
 
 /** The issue with exactly this key. Jira answers a moved issue's old key with the issue where it is now, another board's. */
-export function* get({ token, parts, immutableIds }: {
+export function* get({ token, parts, maybeImmutableIds }: {
   readonly token: JiraToken;
   readonly parts: Parts;
-  /** Jira's own ids the grants pin; null when a matching grant has no pin. */
-  readonly immutableIds: ReadonlyArray<string> | null;
+  /** Jira's own ids the grants pin; none when a matching grant has no pin. */
+  readonly maybeImmutableIds: Option.Option<ReadonlyArray<string>>;
 }): Effect.fn.Return<{ readonly status: "found"; readonly resource: Task } | { readonly status: "missing" }, JiraFailure, JiraHttp> {
   const doing = "reading the task";
   const maybeKey = taskKeyOf(parts);
@@ -88,7 +88,7 @@ export function* get({ token, parts, immutableIds }: {
   if (isMissing(answer)) return { status: "missing" };
   if (!succeeded(answer)) return yield* unexpected({ answer, doing });
   const issue = yield* decoded({ schema: IssueAnswer, answer, doing });
-  if (issue.key !== key.issue || (immutableIds !== null && !immutableIds.includes(issue.id))) return { status: "missing" };
+  if (issue.key !== key.issue || Option.exists(maybeImmutableIds, (pinned) => !pinned.includes(issue.id))) return { status: "missing" };
   return { status: "found", resource: yield* taskOf({ token, key, issue, doing }) };
 }
 
@@ -120,7 +120,7 @@ export function* list({ token, parent }: { readonly token: JiraToken; readonly p
   const doing = "listing the tasks";
   const maybeProject = projectKeyOf(parent.board);
   // Jira answers a search of a project it hides from this account with no issues, as if the board were empty.
-  const maybeBoard = yield* foundBoard({ token, parts: { board: parent.board }, immutableIds: null });
+  const maybeBoard = yield* foundBoard({ token, parts: { board: parent.board }, maybeImmutableIds: Option.none() });
   if (Option.isNone(maybeProject) || Option.isNone(maybeBoard)) {
     return yield* new JiraFailure({ message: `${doing}: there is no such board, or the connected account can't see it` });
   }

@@ -3,7 +3,9 @@ import { REFRESH_SCOPE, SCOPES } from "./oauth-app";
 /** The server renders and completes this OAuth flow when its callback client is configured. */
 export const jiraIdentity = {
   system: "jira", name: "Jira", connectHosts: ["extension"],
-  connect: { inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] },
+  signIn: { _tag: "Offered", declaration: { inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] } },
+  reach: "account",
+  passkeySites: [],
 } as const;
 
 export const jiraOAuth = {

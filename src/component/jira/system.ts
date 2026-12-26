@@ -1,7 +1,7 @@
 import { Effect, Layer, pipe } from "effect";
 import { jiraIdentity } from "../../identity";
 import { credentialFor, READ_ONLY_RESOURCES, type RequestedResource } from "../credential";
-import type { JiraFailure } from "./failure";
+import { ofConnection, type JiraFailure } from "./failure";
 import * as boards from "./boards";
 import { jiraHttpLayer, type AtlassianAddresses } from "./http/impl";
 import type { JiraHttp, JiraToken } from "./http/interface";
@@ -23,6 +23,7 @@ export const jiraSystem = (addresses: () => AtlassianAddresses) => {
   return {
     system: jiraIdentity.system,
     legacyResources: READ_ONLY_RESOURCES,
+    setupSteps: [],
     credentialFor: (input: { readonly requested: ReadonlyArray<RequestedResource> }) => {
       const { request, warning } = credentialFor(input);
       return { request: { scopes: [...request.scopes], parameters: {} }, warning };
@@ -33,7 +34,7 @@ export const jiraSystem = (addresses: () => AtlassianAddresses) => {
       insecureAddress: "Atlassian's address isn't HTTPS, so nothing was sent",
     },
     exchange: (input: { readonly blob: string; readonly requested: ReadonlyArray<RequestedResource> }) => run(() => signIn.exchange(input)),
-    refresh: (input: { readonly blob: string }) => run(() => signIn.refresh(input)),
+    refresh: (input: { readonly blob: string }) => ofConnection(run(() => signIn.refresh(input))),
     end: (input: { readonly token: JiraToken }) => run(() => signIn.end(input.token)),
     tokenOf: (blob: string): JiraToken => signIn.tokenOf(blob),
     secretsOf: (token: JiraToken): ReadonlyArray<string> => signIn.secretsOf(token),
@@ -41,15 +42,15 @@ export const jiraSystem = (addresses: () => AtlassianAddresses) => {
     resources: {
       board: {
         create: readOnly,
-        get: (input: Parameters<typeof boards.get>[0]) => run(() => boards.get(input)),
-        list: (input: Parameters<typeof boards.list>[0]) => run(() => boards.list(input)),
+        get: (input: Parameters<typeof boards.get>[0]) => ofConnection(run(() => boards.get(input))),
+        list: (input: Parameters<typeof boards.list>[0]) => ofConnection(run(() => boards.list(input))),
         update: readOnly,
         remove: readOnly,
       },
       task: {
         create: readOnly,
-        get: (input: Parameters<typeof tasks.get>[0]) => run(() => tasks.get(input)),
-        list: (input: Parameters<typeof tasks.list>[0]) => run(() => tasks.list(input)),
+        get: (input: Parameters<typeof tasks.get>[0]) => ofConnection(run(() => tasks.get(input))),
+        list: (input: Parameters<typeof tasks.list>[0]) => ofConnection(run(() => tasks.list(input))),
         update: readOnly,
         remove: readOnly,
       },

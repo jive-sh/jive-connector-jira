@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import type { Connect, ConnectFailed, ConnectHost } from "jive-abstract-connector";
 import { jiraIdentity } from "../identity";
 import { OAUTH_CLIENT_ID, REDIRECT_URI, REFRESH_SCOPE, SCOPES } from "../oauth-app";
@@ -54,7 +54,7 @@ function* signIn(host: ConnectHost): Effect.fn.Return<string, ConnectFailed> {
 
 export const connect: Connect = {
   hosts: jiraIdentity.connectHosts,
-  run: (host) => Effect.map(Effect.gen(() => signIn(host)), (blob) => ({ blob, expiresAt: null, refreshable: false })),
+  run: (host) => Effect.map(Effect.gen(() => signIn(host)), (blob) => ({ blob, maybeExpiresAt: Option.none(), refreshable: false })),
 };
 
 export default connect;
