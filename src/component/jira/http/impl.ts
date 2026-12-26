@@ -1,7 +1,7 @@
-import { Effect, Layer, pipe } from "effect";
+import { Effect, Layer, Option, pipe } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { OAUTH_CLIENT_ID } from "../../../oauth-app";
-import { JiraFailure } from "../failure";
+import { JiraFailure, jiraFailed } from "../failure";
 import { JiraHttp, type ApiRequest, type IJiraHttp, type JiraAnswer } from "./interface";
 
 const TIMEOUT = "20 seconds";
@@ -30,7 +30,7 @@ class JiraHttpImpl implements IJiraHttp {
     return yield* this.send({
       request: pipe(
         HttpClientRequest.get(`${this.addresses.api}/${path.map(encodeURIComponent).join("/")}`),
-        HttpClientRequest.setUrlParams(query ?? {}),
+        HttpClientRequest.setUrlParams(query),
         HttpClientRequest.bearerToken(accessToken),
       ),
       named: "a read",
@@ -41,7 +41,7 @@ class JiraHttpImpl implements IJiraHttp {
     return yield* this.send({ request: this.oauth("token", form), named: "the sign-in" });
   }
 
-  *revoke(refreshToken: string, client?: Readonly<Record<string, string>>): Effect.fn.Return<JiraAnswer, JiraFailure> {
+  *revoke(refreshToken: string, client: Readonly<Record<string, string>>): Effect.fn.Return<JiraAnswer, JiraFailure> {
     return yield* this.send({ request: this.oauth("revoke", { ...client, token: refreshToken }), named: "the end of the sign-in" });
   }
 
@@ -54,20 +54,20 @@ class JiraHttpImpl implements IJiraHttp {
 
   private *send({ request, named }: { readonly request: HttpClientRequest.HttpClientRequest; readonly named: string }): Effect.fn.Return<JiraAnswer, JiraFailure> {
     if (!mayReceiveToken(this.addresses.api) || !mayReceiveToken(this.addresses.auth)) {
-      return yield* new JiraFailure({ code: "insecureAddress", message: "Atlassian's address isn't HTTPS, so nothing was sent" });
+      return yield* new JiraFailure({ maybeCode: Option.some("insecureAddress"), message: "Atlassian's address isn't HTTPS, so nothing was sent", signInExpired: false });
     }
     const exchange = Effect.gen({ self: this }, function* () {
       const response = yield* this.client.execute(pipe(
         request,
         HttpClientRequest.setHeaders({ accept: "application/json", "user-agent": "jive-connector" }),
       ));
-      return { status: response.status, retryAfter: response.headers["retry-after"] ?? null, text: yield* response.text };
+      return { status: response.status, maybeRetryAfter: Option.fromUndefinedOr(response.headers["retry-after"]), text: yield* response.text };
     });
     return yield* pipe(
       exchange,
       Effect.timeout(TIMEOUT),
       // The cause is dropped: an HTTP client's error can print its request, headers included.
-      Effect.mapError(() => new JiraFailure({ message: `Atlassian didn't answer ${named}` })),
+      Effect.mapError(() => jiraFailed(`Atlassian didn't answer ${named}`)),
     );
   }
 }

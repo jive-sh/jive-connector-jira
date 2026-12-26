@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { taskBoard } from "jive-resource-provider-task-board";
+import { jiraIdentity } from "../src/client";
 import { credentialFor, credentialForTaskBoardContract, functionCalls, READ_ONLY_RESOURCES } from "../src/component/credential";
 import { SCOPES } from "../src/oauth-app";
 
@@ -63,6 +64,14 @@ describe("each function's Jira calls", () => {
 });
 
 describe("today's sign-in", () => {
+  test("reaches the whole account, and no passkey signs for its site", () => {
+    expect(jiraIdentity).toEqual({
+      system: "jira", name: "Jira", connectHosts: ["extension"],
+      signIn: { _tag: "Offered", declaration: { inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] } },
+      reach: "account", passkeySites: [],
+    });
+  });
+
   test("requires a nonempty selection of distinct offered resources", () => {
     for (const requested of [[], [task, task], [{ ...board, provider: "other" }], [{ ...board, resourceType: "comment" }]]) {
       expect(() => credentialFor({ requested })).toThrow();

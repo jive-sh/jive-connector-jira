@@ -165,7 +165,9 @@ The repository tests use a fake Jira. The following questions need evidence from
 ## Work on it
 
 - `bun run codegen` regenerates `src/component/_generated` against a local Convex backend. Commit the result.
-- `bun run jive:cicd:build` builds the package and checks it implements the contract; `bun run jive:cicd:audit` pushes
+- `bun run jive:cicd:build` builds the package and checks it implements the contract; `bun run jive:cicd:audit` type-checks, tests, lints
+  and format-checks the package with [the settings every Jive package shares](https://github.com/jive-sh/jive-abstract-library#the-shared-lint-and-format-settings),
+  which ban `null` and `undefined`: what may be absent is an `Option`. It also pushes
   `example/convex` to a local backend and runs the tests, which use a fake Jira and no account.
 - A push to `main` publishes the version in `package.json`.
 

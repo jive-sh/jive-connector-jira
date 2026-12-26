@@ -1,35 +1,33 @@
-import { Schema } from "effect";
+import { Option, Predicate, Record as Rec, Schema } from "effect";
 
 /** A node of Atlassian's document format, which Jira keeps descriptions in. */
 export interface DocumentNode {
   readonly type: string;
-  readonly text?: string;
-  readonly attrs?: Readonly<Record<string, unknown>>;
-  readonly content?: ReadonlyArray<DocumentNode>;
+  readonly text: Option.Option<string>;
+  readonly attrs: Option.Option<Readonly<Record<string, unknown>>>;
+  readonly content: Option.Option<ReadonlyArray<DocumentNode>>;
 }
 
-export const DocumentNode: Schema.Codec<DocumentNode> = Schema.Struct({
+export const DocumentNode: Schema.Codec<DocumentNode, unknown> = Schema.Struct({
   type: Schema.String,
-  text: Schema.optionalKey(Schema.String),
-  attrs: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  content: Schema.optionalKey(Schema.Array(Schema.suspend((): Schema.Codec<DocumentNode> => DocumentNode))),
+  text: Schema.OptionFromOptionalKey(Schema.String),
+  attrs: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  content: Schema.OptionFromOptionalKey(Schema.Array(Schema.suspend((): Schema.Codec<DocumentNode, unknown> => DocumentNode))),
 });
 
 /** Nodes whose children run on in one line. */
 const ONE_LINE: ReadonlySet<string> = new Set(["paragraph", "heading", "codeBlock", "caption", "taskItem", "decisionItem"]);
 
-const attribute = (node: DocumentNode, name: string): string => {
-  const value = node.attrs?.[name];
-  return typeof value === "string" ? value : "";
-};
+const attribute = (node: DocumentNode, name: string): string =>
+  Option.getOrElse(Option.filter(Option.flatMap(node.attrs, Rec.get(name)), Predicate.isString), () => "");
 
 const dateOf = (timestamp: string): string => (/^\d{1,15}$/.test(timestamp) ? new Date(Number(timestamp)).toISOString().slice(0, 10) : "");
 
 /** What a person reads of a node, without its formatting. */
 export const textOf = (node: DocumentNode): string => {
-  const parts = () => (node.content ?? []).map(textOf);
+  const parts = () => Option.getOrElse(node.content, () => []).map(textOf);
   switch (node.type) {
-    case "text": return node.text ?? "";
+    case "text": return Option.getOrElse(node.text, () => "");
     case "hardBreak": return "\n";
     case "mention": case "status": return attribute(node, "text");
     case "emoji": return attribute(node, "text") || attribute(node, "shortName");

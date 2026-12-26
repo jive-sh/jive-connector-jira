@@ -1,7 +1,7 @@
-import { Option, Schema, type Effect } from "effect";
+import { Option, Record as Rec, Schema, type Effect } from "effect";
 import { jiraPath } from "./apiPath";
 import { decoded, isMissing, succeeded, unexpected } from "./answers";
-import { JiraFailure } from "./failure";
+import { jiraFailed, type JiraFailure } from "./failure";
 import { JiraHttp, type JiraToken } from "./http/interface";
 import { boardId, projectKeyOf, type Parts } from "./keys";
 
@@ -32,15 +32,15 @@ interface Named {
 /** The project with exactly this key. Jira answers a project's old key with the project, which no grant of the old key names. */
 export function* found({ token, parts, maybeImmutableIds }: Named): Effect.fn.Return<Option.Option<Board>, JiraFailure, JiraHttp> {
   const doing = "reading the board";
-  const maybeKey = projectKeyOf(parts["board"]);
+  const maybeKey = Option.flatMap(Rec.get(parts, "board"), projectKeyOf);
   if (Option.isNone(maybeKey)) return Option.none();
   const http = yield* JiraHttp;
-  const answer = yield* http.read({ accessToken: token.accessToken, path: jiraPath(token.cloudId, "project", maybeKey.value) });
+  const answer = yield* http.read({ accessToken: token.accessToken, path: jiraPath(token.cloudId, "project", maybeKey.value), query: {} });
   if (isMissing(answer)) return Option.none();
   if (!succeeded(answer)) return yield* unexpected({ answer, doing });
   const project = yield* decoded({ schema: ProjectAnswer, answer, doing });
-  const accepted = Option.match(maybeImmutableIds, { onNone: () => true, onSome: (pinned) => pinned.includes(project.id) });
-  return project.key === maybeKey.value && accepted ? Option.some(boardOf(token, project)) : Option.none();
+  const isAnother = Option.exists(maybeImmutableIds, (pinned) => !pinned.includes(project.id));
+  return project.key === maybeKey.value && !isAnother ? Option.some(boardOf(token, project)) : Option.none();
 }
 
 export function* get(named: Named): Effect.fn.Return<{ readonly status: "found"; readonly resource: Board } | { readonly status: "missing" }, JiraFailure, JiraHttp> {
@@ -61,8 +61,8 @@ export function* list({ token }: { readonly token: JiraToken }): Effect.fn.Retur
     if (!succeeded(answer)) return yield* unexpected({ answer, doing });
     const page = yield* decoded({ schema: ProjectPage, answer, doing });
     boards.push(...page.values.map((project) => boardOf(token, project)));
-    if (boards.length > MOST_BOARDS) return yield* new JiraFailure({ message: `${doing}: the site has more than ${MOST_BOARDS}, so none are answered` });
+    if (boards.length > MOST_BOARDS) return yield* jiraFailed(`${doing}: the site has more than ${MOST_BOARDS}, so none are answered`);
     if (page.isLast) return boards;
-    if (page.values.length === 0) return yield* new JiraFailure({ message: `${doing}: Jira sent an empty page before the last one, so the listing isn't whole` });
+    if (page.values.length === 0) return yield* jiraFailed(`${doing}: Jira sent an empty page before the last one, so the listing isn't whole`);
   }
 }

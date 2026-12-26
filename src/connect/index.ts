@@ -44,12 +44,13 @@ function* signIn(host: ConnectHost): Effect.fn.Return<string, ConnectFailed> {
 
   const page = yield* host.open(address.href);
   const answer = yield* page.redirectTo(isRedirect);
-  if (answer.searchParams.get("state") !== state) return yield* Effect.fail(failed("the answer isn't for this sign-in, so it wasn't used"));
-  const refusal = answer.searchParams.get("error");
-  if (refusal !== null) return yield* Effect.fail(failed(refusal === "access_denied" ? "the sign-in was declined on Atlassian's page" : "Atlassian refused the sign-in"));
-  const code = answer.searchParams.get("code");
-  if (code === null || code === "") return yield* Effect.fail(failed("Atlassian sent no code back"));
-  return JSON.stringify({ code, codeVerifier });
+  const brought = (name: string): Option.Option<string> => Option.fromNullOr(answer.searchParams.get(name));
+  if (!Option.contains(brought("state"), state)) return yield* Effect.fail(failed("the answer isn't for this sign-in, so it wasn't used"));
+  const maybeRefusal = brought("error");
+  if (Option.isSome(maybeRefusal)) return yield* Effect.fail(failed(maybeRefusal.value === "access_denied" ? "the sign-in was declined on Atlassian's page" : "Atlassian refused the sign-in"));
+  const maybeCode = brought("code");
+  if (Option.isNone(maybeCode) || maybeCode.value === "") return yield* Effect.fail(failed("Atlassian sent no code back"));
+  return JSON.stringify({ code: maybeCode.value, codeVerifier });
 }
 
 export const connect: Connect = {

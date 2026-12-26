@@ -1,23 +1,17 @@
+import type { Infer } from "convex/values";
 import { Option, Schema, type Effect } from "effect";
+import type { taskBoard } from "jive-resource-provider-task-board";
 import { jiraPath } from "./apiPath";
 import { decoded, isMissing, succeeded, unexpected } from "./answers";
 import { found as foundBoard } from "./boards";
 import { DocumentNode, textOf } from "./description";
-import { JiraFailure } from "./failure";
+import { jiraFailed, type JiraFailure } from "./failure";
 import { JiraHttp, type JiraToken } from "./http/interface";
 import { boardId, projectKeyOf, taskId, taskKeyOf, type Parts, type TaskKey } from "./keys";
 
-export interface Task {
-  readonly id: string;
-  readonly key: string;
-  readonly board: string;
-  readonly title: string;
-  readonly description: string | null;
-  readonly status: string;
-  readonly assignee: string | null;
-  readonly url: string;
-  readonly updatedAt: number;
-}
+export type Task = Infer<typeof taskBoard.resourceTypes.task.resource>;
+/** What a task has null for where Jira has nothing. */
+const encodeOpen = Schema.encodeSync(Schema.Struct({ description: Schema.OptionFromNullOr(Schema.String), assignee: Schema.OptionFromNullOr(Schema.String) }));
 
 /** Only what a task shows is asked for, so nothing else of an issue leaves Jira. */
 const FIELDS = "summary,description,status,assignee,updated";
@@ -31,19 +25,19 @@ const Issue = Schema.Struct({
   key: Schema.String,
   fields: Schema.Struct({
     summary: Schema.String,
-    description: Schema.optionalKey(Schema.NullOr(DocumentNode)),
+    description: Schema.OptionFromOptionalNullOr(DocumentNode),
     status: Schema.Struct({ name: Schema.String }),
-    assignee: Schema.optionalKey(Schema.NullOr(Schema.Struct({ displayName: Schema.String }))),
+    assignee: Schema.OptionFromOptionalNullOr(Schema.Struct({ displayName: Schema.String })),
     updated: Schema.String,
   }),
 });
 const IssueAnswer = Schema.fromJsonString(Issue);
 const IssuePage = Schema.fromJsonString(Schema.Struct({
   issues: Schema.Array(Issue),
-  isLast: Schema.optionalKey(Schema.Boolean),
-  nextPageToken: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  isLast: Schema.OptionFromOptionalKey(Schema.Boolean),
+  nextPageToken: Schema.OptionFromOptionalNullOr(Schema.String),
   /** What Jira says when it cut the results. */
-  warnings: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Unknown))),
+  warnings: Schema.OptionFromOptionalNullOr(Schema.Array(Schema.Unknown)),
 }));
 
 /** Jira writes "2026-11-30T20:15:00.000+0000", whose offset has no colon as the standard's does. */
@@ -57,16 +51,17 @@ function* taskOf({ token, key, issue, doing }: {
 }): Effect.fn.Return<Task, JiraFailure> {
   const { summary, description, status, assignee, updated } = issue.fields;
   const updatedAt = millisecondsOf(updated);
-  if (Number.isNaN(updatedAt)) return yield* new JiraFailure({ message: `${doing}: Jira gave a time that isn't one` });
-  const text = description === undefined || description === null ? "" : textOf(description);
+  if (Number.isNaN(updatedAt)) return yield* jiraFailed(`${doing}: Jira gave a time that isn't one`);
   return {
     id: taskId(key),
     key: issue.key,
     board: boardId(key.project),
     title: summary,
-    description: text === "" ? null : text,
     status: status.name,
-    assignee: assignee?.displayName ?? null,
+    ...encodeOpen({
+      description: Option.filter(Option.map(description, textOf), (text) => text !== ""),
+      assignee: Option.map(assignee, ({ displayName }) => displayName),
+    }),
     url: `${token.siteUrl}/browse/${issue.key}`,
     updatedAt,
   };
@@ -92,10 +87,11 @@ export function* get({ token, parts, maybeImmutableIds }: {
   return { status: "found", resource: yield* taskOf({ token, key, issue, doing }) };
 }
 
-function* pageOf({ token, project, pageToken, doing }: {
+function* pageOf({ token, project, maybePageToken, doing }: {
   readonly token: JiraToken;
   readonly project: string;
-  readonly pageToken: string | null;
+  /** The page to read, by the token Jira gave for it; none for the first. */
+  readonly maybePageToken: Option.Option<string>;
   readonly doing: string;
 }): Effect.fn.Return<typeof IssuePage.Type, JiraFailure, JiraHttp> {
   const http = yield* JiraHttp;
@@ -106,12 +102,12 @@ function* pageOf({ token, project, pageToken, doing }: {
       jql: `project = "${project}" ORDER BY key ASC`,
       fields: FIELDS,
       maxResults: String(PER_PAGE),
-      ...(pageToken === null ? {} : { nextPageToken: pageToken }),
+      ...Option.match(maybePageToken, { onNone: () => ({}), onSome: (nextPageToken) => ({ nextPageToken }) }),
     },
   });
   if (!succeeded(answer)) return yield* unexpected({ answer, doing });
   const page = yield* decoded({ schema: IssuePage, answer, doing });
-  if ((page.warnings ?? []).length > 0) return yield* new JiraFailure({ message: `${doing}: Jira cut the results, so the listing isn't whole` });
+  if (Option.exists(page.warnings, (warnings) => warnings.length > 0)) return yield* jiraFailed(`${doing}: Jira cut the results, so the listing isn't whole`);
   return page;
 }
 
@@ -122,14 +118,14 @@ export function* list({ token, parent }: { readonly token: JiraToken; readonly p
   // Jira answers a search of a project it hides from this account with no issues, as if the board were empty.
   const maybeBoard = yield* foundBoard({ token, parts: { board: parent.board }, maybeImmutableIds: Option.none() });
   if (Option.isNone(maybeProject) || Option.isNone(maybeBoard)) {
-    return yield* new JiraFailure({ message: `${doing}: there is no such board, or the connected account can't see it` });
+    return yield* jiraFailed(`${doing}: there is no such board, or the connected account can't see it`);
   }
   const tasks = new Map<string, Task>();
   const asked = new Set<string>();
   let bytes = 0;
-  let pageToken: string | null = null;
+  let maybePageToken = Option.none<string>();
   while (true) {
-    const page: typeof IssuePage.Type = yield* pageOf({ token, project: maybeProject.value, pageToken, doing });
+    const page: typeof IssuePage.Type = yield* pageOf({ token, project: maybeProject.value, maybePageToken, doing });
     for (const issue of page.issues) {
       const maybeKey = taskKeyOf({ board: maybeProject.value, key: issue.key });
       // An issue moved off the board while it is read is no longer its task.
@@ -137,13 +133,12 @@ export function* list({ token, parent }: { readonly token: JiraToken; readonly p
       const task = yield* taskOf({ token, key: maybeKey.value, issue, doing });
       tasks.set(task.id, task);
       bytes += new TextEncoder().encode(JSON.stringify(task)).byteLength;
-      if (tasks.size > MOST_TASKS || bytes > MOST_BYTES) return yield* new JiraFailure({ message: `${doing}: the board has more than one answer can hold, so none are answered` });
+      if (tasks.size > MOST_TASKS || bytes > MOST_BYTES) return yield* jiraFailed(`${doing}: the board has more than one answer can hold, so none are answered`);
     }
-    const next: string | null = page.nextPageToken ?? null;
-    if (next === null && page.isLast === false) return yield* new JiraFailure({ message: `${doing}: Jira gave no next page before the last one, so the listing isn't whole` });
-    if (next === null || page.isLast === true) return [...tasks.values()];
-    if (asked.has(next)) return yield* new JiraFailure({ message: `${doing}: Jira sent the same page twice, so the listing isn't whole` });
-    asked.add(next);
-    pageToken = next;
+    maybePageToken = page.nextPageToken;
+    if (Option.isNone(maybePageToken) && Option.contains(page.isLast, false)) return yield* jiraFailed(`${doing}: Jira gave no next page before the last one, so the listing isn't whole`);
+    if (Option.isNone(maybePageToken) || Option.contains(page.isLast, true)) return [...tasks.values()];
+    if (asked.has(maybePageToken.value)) return yield* jiraFailed(`${doing}: Jira sent the same page twice, so the listing isn't whole`);
+    asked.add(maybePageToken.value);
   }
 }

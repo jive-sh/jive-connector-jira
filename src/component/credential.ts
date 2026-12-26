@@ -123,7 +123,7 @@ const scopesCovering = (needs: ReadonlyArray<{ readonly resourceType: ResourceTy
 };
 
 const listed = (phrases: ReadonlyArray<string>): string =>
-  phrases.length <= 2 ? phrases.join(" and ") : `${phrases.slice(0, -1).join(", ")}, and ${phrases.at(-1)}`;
+  phrases.length <= 2 ? phrases.join(" and ") : phrases.map((phrase, index) => index === phrases.length - 1 ? `and ${phrase}` : phrase).join(", ");
 
 const warningFor = (scopes: ReadonlyArray<JiraScope>): string => {
   const can = JIRA_SCOPES.filter(({ scope }) => scopes.includes(scope)).map(({ canDo }) => canDo);
