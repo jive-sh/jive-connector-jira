@@ -20,4 +20,4 @@ export const jiraFailed = (message: string): JiraFailure => new JiraFailure({ me
 
 /** A connection's call, its failure telling the component when the account must sign in again. */
 export const ofConnection = <A>(call: Effect.Effect<A, JiraFailure>): Effect.Effect<A, JiraFailure | SignInExpired> =>
-  Effect.mapError(call, (failure) => failure.signInExpired ? signInExpired : failure);
+  Effect.mapError(call, (failure) => (failure.signInExpired ? signInExpired : failure));

@@ -19,7 +19,8 @@ const NO_CREDENTIAL = { status: "refused" as const, reason: "the Jira connector 
  * token is only ever in memory, and no function answers with it.
  */
 export const jiraSystem = (addresses: () => AtlassianAddresses) => {
-  const run = <A>(step: () => Effect.fn.Return<A, JiraFailure, JiraHttp>): Effect.Effect<A, JiraFailure> => pipe(Effect.gen(step), Effect.provide(Layer.suspend(() => jiraHttpLayer(addresses()))));
+  const run = <A>(step: () => Effect.fn.Return<A, JiraFailure, JiraHttp>): Effect.Effect<A, JiraFailure> =>
+    pipe(Effect.gen(step), Effect.provide(Layer.suspend(() => jiraHttpLayer(addresses()))));
   return {
     system: jiraIdentity.system,
     legacyResources: READ_ONLY_RESOURCES,

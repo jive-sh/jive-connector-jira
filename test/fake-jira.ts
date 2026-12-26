@@ -53,7 +53,10 @@ export const issue = (key: string, fields: Record<string, unknown> = {}): FakeIs
 
 export class FakeJira {
   seen: Array<Seen> = [];
-  projects: Array<{ readonly id: string; readonly key: string; readonly name: string }> = [{ id: "501", key: "ABC", name: "Alphabet" }, { id: "502", key: "XYZ", name: "Elsewhere" }];
+  projects: Array<{ readonly id: string; readonly key: string; readonly name: string }> = [
+    { id: "501", key: "ABC", name: "Alphabet" },
+    { id: "502", key: "XYZ", name: "Elsewhere" },
+  ];
   /** A project's former key, which Jira still answers with the project. */
   renamedProjects = new Map<string, string>();
   issues: Array<FakeIssue> = [];
@@ -62,7 +65,9 @@ export class FakeJira {
   /** Whether a search answers issues of other projects too, as one read while an issue moves does. */
   searchIgnoresProject = false;
   scope = "read:jira-work offline_access read:jira-user";
-  sites: ReadonlyArray<{ readonly id: string; readonly url: string; readonly scopes: ReadonlyArray<string> }> = [{ id: CLOUD_ID, url: SITE, scopes: ["read:jira-work", "read:jira-user"] }];
+  sites: ReadonlyArray<{ readonly id: string; readonly url: string; readonly scopes: ReadonlyArray<string> }> = [
+    { id: CLOUD_ID, url: SITE, scopes: ["read:jira-work", "read:jira-user"] },
+  ];
   noRefreshToken = false;
   mostPerPage = 100;
   maybeWarnings: Option.Option<ReadonlyArray<unknown>> = Option.none();
@@ -74,7 +79,10 @@ export class FakeJira {
   /** What every call made with the sign-in's token is answered with, however good the token. */
   maybeEveryCall: Option.Option<() => Response> = Option.none();
   /** The error Atlassian answers a refresh token it no longer takes with. */
-  refreshRefusal: { readonly error: string; readonly error_description: string } = { error: "invalid_grant", error_description: "Unknown or invalid refresh token." };
+  refreshRefusal: { readonly error: string; readonly error_description: string } = {
+    error: "invalid_grant",
+    error_description: "Unknown or invalid refresh token.",
+  };
   sitesBroken = false;
   revokeBroken = false;
   /** The server's own OAuth client, once Atlassian knows one. */
@@ -123,7 +131,8 @@ export class FakeJira {
     if (request.method === "POST" && url.pathname === "/oauth/token") return this.token(Schema.decodeSync(FormBody)(body));
     if (request.method === "POST" && url.pathname === "/oauth/revoke") return this.revoke(Schema.decodeSync(FormBody)(body));
     if (Option.isSome(this.maybeEveryCall)) return this.maybeEveryCall.value();
-    if (!Option.exists(maybeAuthorization, (authorization) => this.accessTokens.has(authorization.replace(/^Bearer /, "")))) return Response.json({ code: 401, message: JIRA_WROTE }, { status: 401 });
+    if (!Option.exists(maybeAuthorization, (authorization) => this.accessTokens.has(authorization.replace(/^Bearer /, ""))))
+      return Response.json({ code: 401, message: JIRA_WROTE }, { status: 401 });
     if (url.pathname === "/oauth/token/accessible-resources") return this.sitesBroken ? empty(500) : Response.json(this.sites);
     const site = `/ex/jira/${CLOUD_ID}/rest/api/3/`;
     if (!url.pathname.startsWith(site)) return Response.json({ code: 404, message: JIRA_WROTE }, { status: 404 });
@@ -137,11 +146,16 @@ export class FakeJira {
     if (!this.acceptsClient(form)) return Response.json({ error: "invalid_client" }, { status: 401 });
     if (has(form, "grant_type", "refresh_token")) {
       // Single use, as Atlassian's rotating refresh tokens are.
-      return Option.exists(Rec.get(form, "refresh_token"), (token) => this.refreshTokens.delete(token)) ? this.issueToken() : Response.json(this.refreshRefusal, { status: 403 });
+      return Option.exists(Rec.get(form, "refresh_token"), (token) => this.refreshTokens.delete(token))
+        ? this.issueToken()
+        : Response.json(this.refreshRefusal, { status: 403 });
     }
     const maybeRedirect = has(form, "client_id", CLIENT_ID) ? Option.some(REDIRECT) : Option.map(this.maybeServerOAuth, ({ redirectUri }) => redirectUri);
-    const right = has(form, "grant_type", "authorization_code") && has(form, "code", CODE) && has(form, "code_verifier", VERIFIER)
-      && Option.exists(maybeRedirect, (redirect) => has(form, "redirect_uri", redirect));
+    const right =
+      has(form, "grant_type", "authorization_code") &&
+      has(form, "code", CODE) &&
+      has(form, "code_verifier", VERIFIER) &&
+      Option.exists(maybeRedirect, (redirect) => has(form, "redirect_uri", redirect));
     return right ? this.issueToken() : Response.json({ error: "invalid_request", error_description: "authorization_code is invalid" }, { status: 400 });
   }
 
@@ -163,7 +177,7 @@ export class FakeJira {
     if (asked === "myself") return Response.json({ accountId: this.accountId, displayName: "Invented Account", emailAddress: "never@example.com" });
     if (asked === "project/search") return this.projectPage(query);
     if (asked === "search/jql") return this.issuePage(query);
-    const named = (kind: string): Option.Option<string> => path.length === 2 && Option.contains(Arr.head(path), kind) ? Arr.last(path) : Option.none();
+    const named = (kind: string): Option.Option<string> => (path.length === 2 && Option.contains(Arr.head(path), kind) ? Arr.last(path) : Option.none());
     const now = (former: ReadonlyMap<string, string>, key: string): string => Option.getOrElse(Option.fromUndefinedOr(former.get(key)), () => key);
     const maybeFound = Option.orElse(
       Option.flatMap(named("project"), (key) => Arr.findFirst(this.projects, (one) => one.key === now(this.renamedProjects, key))),
@@ -194,7 +208,7 @@ export class FakeJira {
     return Response.json({
       issues: all.slice(from, to),
       isLast: last && !this.pageLoop,
-      ...(last && !this.pageLoop || this.lostPage ? {} : { nextPageToken: this.pageLoop ? "page-0" : `page-${to}` }),
+      ...((last && !this.pageLoop) || this.lostPage ? {} : { nextPageToken: this.pageLoop ? "page-0" : `page-${to}` }),
       ...Option.match(this.maybeWarnings, { onNone: () => ({}), onSome: (warnings) => ({ warnings }) }),
     });
   }

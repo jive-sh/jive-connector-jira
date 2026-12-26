@@ -117,13 +117,16 @@ const isResourceType = (name: string): name is ResourceType => Object.hasOwn(FUN
 /** The narrowest scopes covering the sign-in and each named permission of each named type, in `JIRA_SCOPES`' order. */
 const scopesCovering = (needs: ReadonlyArray<{ readonly resourceType: ResourceType; readonly permission: Permission }>): ReadonlyArray<JiraScope> => {
   const calls = needs.flatMap(({ resourceType, permission }) =>
-    Object.values(FUNCTIONS[resourceType]).filter(({ requires }) => requires === permission).flatMap(({ calls }) => calls));
+    Object.values(FUNCTIONS[resourceType])
+      .filter(({ requires }) => requires === permission)
+      .flatMap(({ calls }) => calls),
+  );
   const wanted = new Set([...SIGN_IN_CALLS, ...calls].map(({ scope }) => scope));
   return JIRA_SCOPES.map(({ scope }) => scope).filter((scope) => wanted.has(scope));
 };
 
 const listed = (phrases: ReadonlyArray<string>): string =>
-  phrases.length <= 2 ? phrases.join(" and ") : phrases.map((phrase, index) => index === phrases.length - 1 ? `and ${phrase}` : phrase).join(", ");
+  phrases.length <= 2 ? phrases.join(" and ") : phrases.map((phrase, index) => (index === phrases.length - 1 ? `and ${phrase}` : phrase)).join(", ");
 
 const warningFor = (scopes: ReadonlyArray<JiraScope>): string => {
   const can = JIRA_SCOPES.filter(({ scope }) => scopes.includes(scope)).map(({ canDo }) => canDo);
@@ -134,13 +137,19 @@ const warningFor = (scopes: ReadonlyArray<JiraScope>): string => {
   ].join(" ");
 };
 
-const scopesFor = ({ requested, permissions }: {
+const scopesFor = ({
+  requested,
+  permissions,
+}: {
   readonly requested: ReadonlyArray<RequestedResource>;
   readonly permissions: ReadonlyArray<Permission>;
-}): ReadonlyArray<JiraScope> => scopesCovering(requested.flatMap(({ provider, resourceType }) => {
-  if (provider !== PROVIDER || !isResourceType(resourceType)) throw new Error(`the Jira connector offers no ${provider} resource type "${resourceType}"`);
-  return permissions.map((permission) => ({ resourceType, permission }));
-}));
+}): ReadonlyArray<JiraScope> =>
+  scopesCovering(
+    requested.flatMap(({ provider, resourceType }) => {
+      if (provider !== PROVIDER || !isResourceType(resourceType)) throw new Error(`the Jira connector offers no ${provider} resource type "${resourceType}"`);
+      return permissions.map((permission) => ({ resourceType, permission }));
+    }),
+  );
 
 /** The credential for the permissions the Jira connector offers. Both resource types offer read. */
 export const credentialFor = ({ requested }: { readonly requested: ReadonlyArray<RequestedResource> }): CredentialForRequested => {

@@ -21,11 +21,12 @@ export interface TaskKey {
  * The issue a task id names. The grant and the connection's reach are decided by the id's board, so an issue of another
  * project under that board is no task.
  */
-export const taskKeyOf = (parts: Parts): Option.Option<TaskKey> => pipe(
-  Option.all({ board: Rec.get(parts, "board"), key: Rec.get(parts, "key") }),
-  Option.map(({ board, key }) => ({ project: board.toUpperCase(), issue: key.toUpperCase() })),
-  Option.filter(({ project, issue }) => Option.contains(Option.flatMap(Option.fromNullOr(ISSUE_KEY.exec(issue)), Arr.get(1)), project)),
-);
+export const taskKeyOf = (parts: Parts): Option.Option<TaskKey> =>
+  pipe(
+    Option.all({ board: Rec.get(parts, "board"), key: Rec.get(parts, "key") }),
+    Option.map(({ board, key }) => ({ project: board.toUpperCase(), issue: key.toUpperCase() })),
+    Option.filter(({ project, issue }) => Option.contains(Option.flatMap(Option.fromNullOr(ISSUE_KEY.exec(issue)), Arr.get(1)), project)),
+  );
 
 export const boardId = (projectKey: string): string => projectKey.toLowerCase();
 export const taskId = ({ project, issue }: TaskKey): string => `${project}/${issue}`.toLowerCase();

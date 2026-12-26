@@ -17,7 +17,15 @@ const modules = {
   "/convex/boards.ts": () => import("../src/component/boards"),
   "/convex/tasks.ts": () => import("../src/component/tasks"),
 };
-const ENVIRONMENT = ["CONNECTION_KEY", "JIRA_API_URL", "JIRA_AUTH_URL", "JIRA_OAUTH_CLIENT_ID", "JIRA_OAUTH_CLIENT_SECRET", "JIRA_OAUTH_REDIRECT_URI", "REQUIRE_ACCOUNT_ACTIVATION"] as const;
+const ENVIRONMENT = [
+  "CONNECTION_KEY",
+  "JIRA_API_URL",
+  "JIRA_AUTH_URL",
+  "JIRA_OAUTH_CLIENT_ID",
+  "JIRA_OAUTH_CLIENT_SECRET",
+  "JIRA_OAUTH_REDIRECT_URI",
+  "REQUIRE_ACCOUNT_ACTIVATION",
+] as const;
 const before = ENVIRONMENT.map((name) => ({ name, maybeValue: Option.fromUndefinedOr(process.env[name]) }));
 const CALLER = { holder: "workflow:org/reader", organization: "org" };
 
@@ -27,12 +35,16 @@ type Args = Record<string, unknown>;
 const wire = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
 /** The first item, or a failure that says there is none. */
 const first = <A>(list: ReadonlyArray<A>): A => Option.getOrThrow(Arr.head(list));
-const reader = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) => (answer: unknown): S["Type"] => Schema.decodeUnknownSync(schema)(answer);
+const reader =
+  <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
+  (answer: unknown): S["Type"] =>
+    Schema.decodeUnknownSync(schema)(answer);
 /** The id of the connection a sign-in answered with; throws for a refusal, naming it. */
 const connectedAs = (answer: unknown): string => reader(Schema.Struct({ status: Schema.Literal("connected"), connection: Schema.String }))(answer).connection;
 const statusOf = (answer: unknown) => reader(Schema.Struct({ status: Schema.String }))(answer).status;
 const accountsIn = reader(Schema.Array(Schema.Struct({ connection: Schema.String, status: Schema.Unknown })));
-const keysIn = (answer: unknown) => reader(Schema.Struct({ resources: Schema.Array(Schema.Struct({ key: Schema.String })) }))(answer).resources.map(({ key }) => key);
+const keysIn = (answer: unknown) =>
+  reader(Schema.Struct({ resources: Schema.Array(Schema.Struct({ key: Schema.String })) }))(answer).resources.map(({ key }) => key);
 
 let jira = new FakeJira();
 let t: TestConvex<typeof schema>;
@@ -43,8 +55,7 @@ const query = (name: string, args: Args) => t.query(makeFunctionReference<"query
 const mutation = (name: string, args: Args) => t.mutation(makeFunctionReference<"mutation", Args, unknown>(name), args);
 const connectTo = (reach: ReadonlyArray<string>, organization = "org", blob = BROUGHT) =>
   run("connection:connect", { requested: [...READ_ONLY_RESOURCES], organization, reach: [...reach], blob });
-const allow = (grants: ReadonlyArray<Args>) =>
-  mutation("connection:allow", { connection, organization: "org", holder: CALLER.holder, grants: [...grants] });
+const allow = (grants: ReadonlyArray<Args>) => mutation("connection:allow", { connection, organization: "org", holder: CALLER.holder, grants: [...grants] });
 const readTasks = (instance = "*") => ({ resourceType: "task", instance, permission: "read" });
 const readBoards = (instance = "*") => ({ resourceType: "board", instance, permission: "read" });
 const getTask = (id: string) => run("tasks:get", { connection, caller: CALLER, id });
@@ -72,7 +83,9 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   await jira.stop();
-  for (const { name, maybeValue } of before) if (Option.isNone(maybeValue)) delete process.env[name]; else process.env[name] = maybeValue.value;
+  for (const { name, maybeValue } of before)
+    if (Option.isNone(maybeValue)) delete process.env[name];
+    else process.env[name] = maybeValue.value;
 });
 
 const WRITES = [
@@ -91,15 +104,16 @@ describe("requested resources", () => {
     const Offers = Schema.Array(Schema.Struct({ resourceType: Schema.String, label: Schema.String, permissions: Schema.Array(Schema.String) }));
     const board = first(reader(Offers)(await query("connection:offers", {})).filter(({ resourceType }) => resourceType === "board"));
     expect(board).toMatchObject({ permissions: ["read"] });
-    const base = reader(Schema.StructWithRest(Schema.Struct({ warning: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)]))(await query("connection:request", { requested }));
+    const base = reader(Schema.StructWithRest(Schema.Struct({ warning: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)]))(
+      await query("connection:request", { requested }),
+    );
     expect(base).toMatchObject({ status: "ready", request: { scopes: ["read:jira-work", "read:jira-user"], parameters: {} } });
     expect(await query("connection:request", { requested, replacing })).toEqual({
       ...base,
       warning: `${base.warning} If you replace this sign-in, you’ll lose access to ${board.label}.`,
     });
 
-    expect(await run("connection:connect", { requested, organization: "org", reach: ["*"], blob: BROUGHT }))
-      .toMatchObject({ status: "connected", connection });
+    expect(await run("connection:connect", { requested, organization: "org", reach: ["*"], blob: BROUGHT })).toMatchObject({ status: "connected", connection });
     expect(await query("connection:forOrganization", { organization: "org" })).toMatchObject([{ connection, resources: requested }]);
     await allow([readBoards(), readTasks()]);
     jira.issues = [issue("ABC-1")];
@@ -112,8 +126,7 @@ describe("requested resources", () => {
       const row = first(await ctx.db.query("connections").collect());
       await ctx.db.replace(row._id, Struct.omit(row, ["resources"]));
     });
-    expect(await query("connection:forOrganization", { organization: "org" }))
-      .toMatchObject([{ connection, resources: READ_ONLY_RESOURCES }]);
+    expect(await query("connection:forOrganization", { organization: "org" })).toMatchObject([{ connection, resources: READ_ONLY_RESOURCES }]);
   });
 
   test("connection.schema describes the read-only task-board provider", async () => {
@@ -136,14 +149,17 @@ describe("read only", () => {
       { provider: "task-board", type: "task", permissions: ["read"] },
     ]);
     for (const resourceType of ["board", "task"]) {
-      await expect(allow([{ resourceType, instance: "*", permission: "write" }])).rejects.toThrow("no permission \"write\"");
+      await expect(allow([{ resourceType, instance: "*", permission: "write" }])).rejects.toThrow('no permission "write"');
     }
   });
 
   test.each(WRITES)("$name is refused to a holder of every read grant, and Jira isn't asked", async ({ name, args }) => {
     jira.issues = [issue("ABC-1")];
     await allow([readTasks(), readBoards()]);
-    expect(await run(name, { connection, caller: CALLER, ...args })).toMatchObject({ status: "refused", reason: expect.stringContaining("no grant of \"write\"") });
+    expect(await run(name, { connection, caller: CALLER, ...args })).toMatchObject({
+      status: "refused",
+      reason: expect.stringContaining('no grant of "write"'),
+    });
     expect(jira.seen).toEqual([]);
   });
 
@@ -152,7 +168,8 @@ describe("read only", () => {
     jira.issues = [issue("ABC-1")];
     await t.run(async (ctx) => {
       const held = first(await ctx.db.query("connections").collect());
-      for (const resourceType of ["board", "task"]) await ctx.db.insert("grants", { connection: held._id, holder: CALLER.holder, resourceType, instance: "*", names: "every", permission: "write" });
+      for (const resourceType of ["board", "task"])
+        await ctx.db.insert("grants", { connection: held._id, holder: CALLER.holder, resourceType, instance: "*", names: "every", permission: "write" });
     });
     expect(await run(name, { connection, caller: CALLER, ...args })).toEqual({ status: "refused", reason: "the Jira connector is read only" });
     expect(jira.seen).toEqual([]);
@@ -177,10 +194,14 @@ describe("read only", () => {
 
   test("no job gets a credential", async () => {
     await allow([readTasks("abc/abc-1")]);
-    expect(await run("connection:issue", {
-      connection, caller: CALLER, grant: readTasks("abc/abc-1"),
-      job: { repository: { id: "1", owner: "org", name: "site" }, environment: "latest", step: "deploy", idToken: "some-token" },
-    })).toMatchObject({ status: "refused" });
+    expect(
+      await run("connection:issue", {
+        connection,
+        caller: CALLER,
+        grant: readTasks("abc/abc-1"),
+        job: { repository: { id: "1", owner: "org", name: "site" }, environment: "latest", step: "deploy", idToken: "some-token" },
+      }),
+    ).toMatchObject({ status: "refused" });
     expect(jira.seen).toEqual([]);
   });
 
@@ -194,13 +215,19 @@ describe("read only", () => {
   });
 
   test("a path segment cannot add a query or another path segment to a read", async () => {
-    await Effect.runPromise(pipe(
-      Effect.gen(function* () {
-        const http = yield* JiraHttp;
-        yield* http.read({ accessToken: "fake-access-token", path: ["ex", "jira", CLOUD_ID, "rest", "api", "3", "issue", "ABC-1/other?fields=*#fragment"], query: {} });
-      }),
-      Effect.provide(jiraHttpLayer({ api: jira.address, auth: jira.address })),
-    ));
+    await Effect.runPromise(
+      pipe(
+        Effect.gen(function* () {
+          const http = yield* JiraHttp;
+          yield* http.read({
+            accessToken: "fake-access-token",
+            path: ["ex", "jira", CLOUD_ID, "rest", "api", "3", "issue", "ABC-1/other?fields=*#fragment"],
+            query: {},
+          });
+        }),
+        Effect.provide(jiraHttpLayer({ api: jira.address, auth: jira.address })),
+      ),
+    );
     expect(jira.seen).toHaveLength(1);
     expect(first(jira.seen)).toMatchObject({
       path: `/ex/jira/${CLOUD_ID}/rest/api/3/issue/ABC-1%2Fother%3Ffields%3D*%23fragment`,
@@ -212,7 +239,8 @@ describe("read only", () => {
 describe("a permission missing", () => {
   test("in the holder's grants refuses every read, and Jira isn't asked", async () => {
     jira.issues = [issue("ABC-1")];
-    for (const read of [() => getTask("abc/abc-1"), () => listTasks(), () => getBoard("abc"), listBoards]) expect(await read()).toMatchObject({ status: "refused" });
+    for (const read of [() => getTask("abc/abc-1"), () => listTasks(), () => getBoard("abc"), listBoards])
+      expect(await read()).toMatchObject({ status: "refused" });
     expect(jira.seen).toEqual([]);
   });
 
@@ -252,16 +280,19 @@ describe("a permission missing", () => {
     { status: 429, reason: "it is asked; it asks to wait 30 seconds (HTTP 429)", headers: { "retry-after": "30" } },
     { status: 429, reason: "it is asked; it asks to wait some seconds (HTTP 429)", headers: { "retry-after": "Mon, 30 Nov 2026 20:15:00 GMT" } },
     { status: 429, reason: "it is asked (HTTP 429)", headers: {} },
-  ] satisfies ReadonlyArray<{ status: number; reason: string; headers: Record<string, string> }>)("in Jira, as HTTP $status, says so without Jira's own words", async ({ status, reason, headers }) => {
-    jira.maybeBroken = Option.some({ status, headers });
-    await allow([readTasks(), readBoards()]);
-    for (const read of [() => getTask("abc/abc-1"), () => listTasks(), () => getBoard("abc"), listBoards]) {
-      const answer = await read();
-      // Read first: Bun's toMatchObject puts the matcher in place of the reason it matched.
-      expect(JSON.stringify(answer)).not.toContain(JIRA_WROTE);
-      expect(answer).toMatchObject({ status: "refused", reason: expect.stringContaining(reason) });
-    }
-  });
+  ] satisfies ReadonlyArray<{ status: number; reason: string; headers: Record<string, string> }>)(
+    "in Jira, as HTTP $status, says so without Jira's own words",
+    async ({ status, reason, headers }) => {
+      jira.maybeBroken = Option.some({ status, headers });
+      await allow([readTasks(), readBoards()]);
+      for (const read of [() => getTask("abc/abc-1"), () => listTasks(), () => getBoard("abc"), listBoards]) {
+        const answer = await read();
+        // Read first: Bun's toMatchObject puts the matcher in place of the reason it matched.
+        expect(JSON.stringify(answer)).not.toContain(JIRA_WROTE);
+        expect(answer).toMatchObject({ status: "refused", reason: expect.stringContaining(reason) });
+      }
+    },
+  );
 });
 
 describe("the connection's reach", () => {
@@ -320,8 +351,15 @@ describe("a task", () => {
     expect(await getTask("ABC/abc-12")).toEqual({
       status: "found",
       resource: {
-        id: "abc/abc-12", key: "ABC-12", board: "abc", title: "Title of ABC-12", description: "Text of ABC-12", status: "In Progress",
-        assignee: "Invented Person", url: `${SITE}/browse/ABC-12`, updatedAt: Date.UTC(2026, 10, 30, 20, 15),
+        id: "abc/abc-12",
+        key: "ABC-12",
+        board: "abc",
+        title: "Title of ABC-12",
+        description: "Text of ABC-12",
+        status: "In Progress",
+        assignee: "Invented Person",
+        url: `${SITE}/browse/ABC-12`,
+        updatedAt: Date.UTC(2026, 10, 30, 20, 15),
       },
     });
     expect(reads().map(({ path, query: asked }) => ({ path, asked }))).toEqual([
@@ -343,27 +381,63 @@ describe("a task", () => {
     const text = (value: string) => ({ type: "text", text: value, marks: [{ type: "strong" }] });
     const paragraph = (...content: ReadonlyArray<unknown>) => ({ type: "paragraph", content });
     const item = (...content: ReadonlyArray<unknown>) => ({ type: "listItem", content });
-    jira.issues = [issue("ABC-1", {
-      description: {
-        type: "doc", version: 1, content: [
-          { type: "heading", attrs: { level: 1 }, content: [text("Heading")] },
-          paragraph(text("One "), { type: "mention", attrs: { id: "1", text: "@Someone" } }, { type: "hardBreak" }, { type: "emoji", attrs: { shortName: ":smile:" } }),
-          paragraph({ type: "inlineCard", attrs: { url: "https://example.com/" } }, text(" "), { type: "status", attrs: { text: "DONE" } }, text(" "), { type: "date", attrs: { timestamp: "1764460800000" } }),
-          { type: "bulletList", content: [item(paragraph(text("first"))), item(paragraph(text("second")))] },
-          { type: "orderedList", content: [item(paragraph(text("first"))), item(paragraph(text("second")))] },
-          { type: "table", content: [{ type: "tableRow", content: [{ type: "tableHeader", content: [paragraph(text("a"))] }, { type: "tableCell", content: [paragraph(text("b"))] }] }] },
-          { type: "codeBlock", attrs: { language: "ts" }, content: [text("code()")] },
-          { type: "mediaSingle", content: [{ type: "media", attrs: { id: "1", alt: "a picture" } }] },
-          { type: "panel", content: [paragraph(text("in a panel"))] },
-          paragraph({ type: "date", attrs: { timestamp: "not a time" } }, { type: "mention", attrs: { text: 5 } }),
-        ],
-      },
-    })];
+    jira.issues = [
+      issue("ABC-1", {
+        description: {
+          type: "doc",
+          version: 1,
+          content: [
+            { type: "heading", attrs: { level: 1 }, content: [text("Heading")] },
+            paragraph(
+              text("One "),
+              { type: "mention", attrs: { id: "1", text: "@Someone" } },
+              { type: "hardBreak" },
+              { type: "emoji", attrs: { shortName: ":smile:" } },
+            ),
+            paragraph({ type: "inlineCard", attrs: { url: "https://example.com/" } }, text(" "), { type: "status", attrs: { text: "DONE" } }, text(" "), {
+              type: "date",
+              attrs: { timestamp: "1764460800000" },
+            }),
+            { type: "bulletList", content: [item(paragraph(text("first"))), item(paragraph(text("second")))] },
+            { type: "orderedList", content: [item(paragraph(text("first"))), item(paragraph(text("second")))] },
+            {
+              type: "table",
+              content: [
+                {
+                  type: "tableRow",
+                  content: [
+                    { type: "tableHeader", content: [paragraph(text("a"))] },
+                    { type: "tableCell", content: [paragraph(text("b"))] },
+                  ],
+                },
+              ],
+            },
+            { type: "codeBlock", attrs: { language: "ts" }, content: [text("code()")] },
+            { type: "mediaSingle", content: [{ type: "media", attrs: { id: "1", alt: "a picture" } }] },
+            { type: "panel", content: [paragraph(text("in a panel"))] },
+            paragraph({ type: "date", attrs: { timestamp: "not a time" } }, { type: "mention", attrs: { text: 5 } }),
+          ],
+        },
+      }),
+    ];
     await allow([readTasks()]);
     const Described = Schema.Struct({ resource: Schema.Struct({ description: Schema.String }) });
-    expect(reader(Described)(await getTask("abc/abc-1")).resource.description).toBe([
-      "Heading", "One @Someone", ":smile:", "https://example.com/ DONE 2025-11-30", "- first", "- second", "1. first", "2. second", "a | b", "code()", "a picture", "in a panel",
-    ].join("\n"));
+    expect(reader(Described)(await getTask("abc/abc-1")).resource.description).toBe(
+      [
+        "Heading",
+        "One @Someone",
+        ":smile:",
+        "https://example.com/ DONE 2025-11-30",
+        "- first",
+        "- second",
+        "1. first",
+        "2. second",
+        "a | b",
+        "code()",
+        "a picture",
+        "in a panel",
+      ].join("\n"),
+    );
   });
 
   test("whose time isn't one, or whose shape isn't Jira's, is refused", async () => {
@@ -374,13 +448,14 @@ describe("a task", () => {
     }
   });
 
-  test.each([
-    "abc", "abc/", "/abc-1", "abc/abc-1/comment", "abc/abc", "abc/abc-0", "abc/abc-1?expand=changelog", "abc/../myself", "a b/a b-1", "abc\"/abc\"-1",
-  ])("named %p is missing, and Jira isn't asked", async (id) => {
-    await allow([readTasks()]);
-    expect(["missing", "refused"]).toContain(statusOf(await getTask(id)));
-    expect(jira.seen).toEqual([]);
-  });
+  test.each(["abc", "abc/", "/abc-1", "abc/abc-1/comment", "abc/abc", "abc/abc-0", "abc/abc-1?expand=changelog", "abc/../myself", "a b/a b-1", 'abc"/abc"-1'])(
+    "named %p is missing, and Jira isn't asked",
+    async (id) => {
+      await allow([readTasks()]);
+      expect(["missing", "refused"]).toContain(statusOf(await getTask(id)));
+      expect(jira.seen).toEqual([]);
+    },
+  );
 
   test("a grant pins by Jira's own id is found only while it is that issue", async () => {
     jira.issues = [issue("ABC-1")];
@@ -425,14 +500,17 @@ describe("a board", () => {
     expect(await getBoard("none")).toEqual({ status: "missing" });
   });
 
-  test.each(["", "a", "abc/abc-1", "abc\" or project = \"xyz", "../myself", "1abc", "abc-d", "_abc"])("named %p has no task, and Jira isn't asked", async (board) => {
-    jira.issues = [issue("XYZ-1")];
-    jira.projects = [{ id: "502", key: "XYZ", name: "Elsewhere" }];
-    await allow([readTasks(), readBoards()]);
-    expect(await listTasks(board)).toMatchObject({ status: "refused" });
-    expect(["missing", "refused"]).toContain(statusOf(await getBoard(board)));
-    expect(jira.seen).toEqual([]);
-  });
+  test.each(["", "a", "abc/abc-1", 'abc" or project = "xyz', "../myself", "1abc", "abc-d", "_abc"])(
+    "named %p has no task, and Jira isn't asked",
+    async (board) => {
+      jira.issues = [issue("XYZ-1")];
+      jira.projects = [{ id: "502", key: "XYZ", name: "Elsewhere" }];
+      await allow([readTasks(), readBoards()]);
+      expect(await listTasks(board)).toMatchObject({ status: "refused" });
+      expect(["missing", "refused"]).toContain(statusOf(await getBoard(board)));
+      expect(jira.seen).toEqual([]);
+    },
+  );
 
   test("a grant pins by Jira's own id is found only while it is that project", async () => {
     await allow([{ ...readBoards("abc"), immutableId: "501" }]);
@@ -447,7 +525,10 @@ describe("a board", () => {
       await ctx.db.insert("grants", { connection: held._id, holder: CALLER.holder, resourceType: "board", instance: "*", names: "every", permission: "write" });
     });
     expect(await run("boards:create", { connection, caller: CALLER, spec: { name: "ABC" } })).toMatchObject({ status: "refused" });
-    expect(await Effect.runPromise(jiraSystem(() => ({ api: jira.address, auth: jira.address })).resources.board.create())).toEqual({ status: "refused", reason: "the Jira connector is read only" });
+    expect(await Effect.runPromise(jiraSystem(() => ({ api: jira.address, auth: jira.address })).resources.board.create())).toEqual({
+      status: "refused",
+      reason: "the Jira connector is read only",
+    });
     expect(jira.seen).toEqual([]);
   });
 
@@ -482,9 +563,27 @@ describe("pagination", () => {
   });
 
   test.each([
-    { name: "sends the same page twice", break: () => { jira.pageLoop = true; }, reason: "same page twice" },
-    { name: "loses the next page", break: () => { jira.lostPage = true; }, reason: "no next page" },
-    { name: "says it cut the results", break: () => { jira.maybeWarnings = Option.some(["truncated"]); }, reason: "cut the results" },
+    {
+      name: "sends the same page twice",
+      break: () => {
+        jira.pageLoop = true;
+      },
+      reason: "same page twice",
+    },
+    {
+      name: "loses the next page",
+      break: () => {
+        jira.lostPage = true;
+      },
+      reason: "no next page",
+    },
+    {
+      name: "says it cut the results",
+      break: () => {
+        jira.maybeWarnings = Option.some(["truncated"]);
+      },
+      reason: "cut the results",
+    },
   ])("is refused, never cut short, when Jira $name", async ({ break: broken, reason }) => {
     jira.issues = keys(4).map((key) => issue(key));
     jira.mostPerPage = 2;
@@ -530,11 +629,18 @@ describe("pagination", () => {
 
 describe("the sign-in", () => {
   test("is exchanged without a secret, for an account named by its site and person", async () => {
-    expect(await connectTo(["*"], "org2")).toMatchObject({ status: "connected", account: { id: `${CLOUD_ID}/account-1`, name: "Invented Account at example.atlassian.net" } });
+    expect(await connectTo(["*"], "org2")).toMatchObject({
+      status: "connected",
+      account: { id: `${CLOUD_ID}/account-1`, name: "Invented Account at example.atlassian.net" },
+    });
   });
 
   describe("by the server's own OAuth client", () => {
-    const client = { clientId: "jive-fixture-client", clientSecret: "jive-fixture-only", redirectUri: "https://jive-test.convex.site/connectors/oauth/callback" };
+    const client = {
+      clientId: "jive-fixture-client",
+      clientSecret: "jive-fixture-only",
+      redirectUri: "https://jive-test.convex.site/connectors/oauth/callback",
+    };
     const setUp = ({ clientId, clientSecret, redirectUri } = client) => {
       process.env["JIRA_OAUTH_CLIENT_ID"] = clientId;
       process.env["JIRA_OAUTH_CLIENT_SECRET"] = clientSecret;
@@ -542,7 +648,8 @@ describe("the sign-in", () => {
     };
     const brought = { code: CODE, verifier: VERIFIER, redirectUri: client.redirectUri };
     const signIn = (callback = brought) => connectTo(["*"], "server-org", JSON.stringify(callback));
-    const endsSoon = (own: string) => t.run(({ db }) => db.patch(Option.getOrThrow(Option.fromNullOr(db.normalizeId("connections", own))), { expiresAt: Date.now() - 1 }));
+    const endsSoon = (own: string) =>
+      t.run(({ db }) => db.patch(Option.getOrThrow(Option.fromNullOr(db.normalizeId("connections", own))), { expiresAt: Date.now() - 1 }));
     const boardsThrough = async (own: string) => {
       await mutation("connection:allow", { connection: own, organization: "server-org", holder: CALLER.holder, grants: [readBoards()] });
       return await run("boards:list", { connection: own, caller: { ...CALLER, organization: "server-org" }, parent: {} });
@@ -560,7 +667,8 @@ describe("the sign-in", () => {
       expect(await boardsThrough(own)).toMatchObject({ status: "listed" });
       expect(await run("connection:disconnect", { connection: own, organization: "server-org" })).toEqual({ status: "disconnected" });
       expect(jira.writes).toEqual(["/oauth/token", "/oauth/token", "/oauth/revoke"]);
-      for (const { body } of jira.seen.filter(({ method }) => method === "POST")) expect(wire(body)).toMatchObject({ client_id: client.clientId, client_secret: client.clientSecret });
+      for (const { body } of jira.seen.filter(({ method }) => method === "POST"))
+        expect(wire(body)).toMatchObject({ client_id: client.clientId, client_secret: client.clientSecret });
     });
 
     test.each([
@@ -581,10 +689,13 @@ describe("the sign-in", () => {
       expect(jira.seen).toEqual([]);
     });
 
-    test.each([{ verifier: "short" }, { verifier: "v".repeat(129) }, { verifier: `${"v".repeat(43)}~` }])("is refused with the verifier $verifier, and Atlassian isn't asked", async ({ verifier }) => {
-      expect(await signIn({ ...brought, verifier })).toMatchObject({ status: "refused" });
-      expect(jira.seen).toEqual([]);
-    });
+    test.each([{ verifier: "short" }, { verifier: "v".repeat(129) }, { verifier: `${"v".repeat(43)}~` }])(
+      "is refused with the verifier $verifier, and Atlassian isn't asked",
+      async ({ verifier }) => {
+        expect(await signIn({ ...brought, verifier })).toMatchObject({ status: "refused" });
+        expect(jira.seen).toEqual([]);
+      },
+    );
 
     test("is neither renewed nor ended once that client is gone, and the connection is kept", async () => {
       const own = connectedAs(await signIn());
@@ -592,7 +703,10 @@ describe("the sign-in", () => {
       jira.seen = [];
       delete process.env["JIRA_OAUTH_CLIENT_SECRET"];
       expect(await boardsThrough(own)).toMatchObject({ status: "refused" });
-      expect(await run("connection:disconnect", { connection: own, organization: "server-org" })).toMatchObject({ status: "refused", reason: expect.stringContaining("server OAuth client is unavailable") });
+      expect(await run("connection:disconnect", { connection: own, organization: "server-org" })).toMatchObject({
+        status: "refused",
+        reason: expect.stringContaining("server OAuth client is unavailable"),
+      });
       expect(jira.seen).toEqual([]);
       setUp();
       expect(await run("connection:disconnect", { connection: own, organization: "server-org" })).toEqual({ status: "disconnected" });
@@ -715,7 +829,10 @@ describe("the sign-in", () => {
     await other.stop();
   });
 
-  const due = () => t.run(async (ctx) => { for (const one of await ctx.db.query("connections").collect()) await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 }); });
+  const due = () =>
+    t.run(async (ctx) => {
+      for (const one of await ctx.db.query("connections").collect()) await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 });
+    });
 
   test("due to end is renewed once, whoever asks at the same time, and its new refresh token kept", async () => {
     jira.issues = [issue("ABC-1")];
@@ -788,9 +905,10 @@ describe("the sign-in", () => {
 
 describe("the account's status", () => {
   const status = async () => first(accountsIn(await query("connection:forOrganization", { organization: "org" }))).status;
-  const endsSoon = () => t.run(async (ctx) => {
-    for (const one of await ctx.db.query("connections").collect()) await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 });
-  });
+  const endsSoon = () =>
+    t.run(async (ctx) => {
+      for (const one of await ctx.db.query("connections").collect()) await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 });
+    });
   beforeEach(async () => {
     jira.issues = [issue("ABC-1")];
     await allow([readTasks()]);

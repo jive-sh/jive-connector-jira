@@ -52,15 +52,22 @@ class JiraHttpImpl implements IJiraHttp {
     );
   }
 
-  private *send({ request, named }: { readonly request: HttpClientRequest.HttpClientRequest; readonly named: string }): Effect.fn.Return<JiraAnswer, JiraFailure> {
+  private *send({
+    request,
+    named,
+  }: {
+    readonly request: HttpClientRequest.HttpClientRequest;
+    readonly named: string;
+  }): Effect.fn.Return<JiraAnswer, JiraFailure> {
     if (!mayReceiveToken(this.addresses.api) || !mayReceiveToken(this.addresses.auth)) {
-      return yield* new JiraFailure({ maybeCode: Option.some("insecureAddress"), message: "Atlassian's address isn't HTTPS, so nothing was sent", signInExpired: false });
+      return yield* new JiraFailure({
+        maybeCode: Option.some("insecureAddress"),
+        message: "Atlassian's address isn't HTTPS, so nothing was sent",
+        signInExpired: false,
+      });
     }
     const exchange = Effect.gen({ self: this }, function* () {
-      const response = yield* this.client.execute(pipe(
-        request,
-        HttpClientRequest.setHeaders({ accept: "application/json", "user-agent": "jive-connector" }),
-      ));
+      const response = yield* this.client.execute(pipe(request, HttpClientRequest.setHeaders({ accept: "application/json", "user-agent": "jive-connector" })));
       return { status: response.status, maybeRetryAfter: Option.fromUndefinedOr(response.headers["retry-after"]), text: yield* response.text };
     });
     return yield* pipe(
@@ -72,8 +79,12 @@ class JiraHttpImpl implements IJiraHttp {
   }
 }
 
-export const jiraHttpLayer = (addresses: AtlassianAddresses): Layer.Layer<JiraHttp> => pipe(
-  Layer.effect(JiraHttp, Effect.map(HttpClient.HttpClient, (client) => new JiraHttpImpl(client, addresses))),
-  Layer.provide(FetchHttpClient.layer),
-  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
-);
+export const jiraHttpLayer = (addresses: AtlassianAddresses): Layer.Layer<JiraHttp> =>
+  pipe(
+    Layer.effect(
+      JiraHttp,
+      Effect.map(HttpClient.HttpClient, (client) => new JiraHttpImpl(client, addresses)),
+    ),
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
+  );

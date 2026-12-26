@@ -18,13 +18,20 @@ const host = (answer: string, { kind, random } = EXTENSION) => {
       const url = new URL(answer);
       return match(url) ? Effect.succeed(url) : Effect.fail({ _tag: "ConnectFailed", reason: "never came back" } satisfies ConnectFailed);
     },
-    fill: (fields) => Effect.sync(() => { filled.push(fields); }),
+    fill: (fields) =>
+      Effect.sync(() => {
+        filled.push(fields);
+      }),
     read: () => Effect.succeed(""),
   };
   const value: ConnectHost = {
     kind,
     canReadPages: true,
-    open: (url) => Effect.sync(() => { opened.push(new URL(url)); return page; }),
+    open: (url) =>
+      Effect.sync(() => {
+        opened.push(new URL(url));
+        return page;
+      }),
     random: () => Effect.sync(() => Option.getOrThrow(Arr.head([...left.take(1)]))),
   };
   return { value, opened, filled };
@@ -35,10 +42,13 @@ const run = async (value: ConnectHost) => {
   return Result.mapError(result, ({ reason }) => reason);
 };
 /** Why the sign-in stopped; throws for one that went through. */
-const failureOf = async (value: ConnectHost): Promise<string> => Result.match(await run(value), {
-  onFailure: (reason) => reason,
-  onSuccess: ({ blob }) => { throw new Error(`it brought back ${blob}`); },
-});
+const failureOf = async (value: ConnectHost): Promise<string> =>
+  Result.match(await run(value), {
+    onFailure: (reason) => reason,
+    onSuccess: ({ blob }) => {
+      throw new Error(`it brought back ${blob}`);
+    },
+  });
 const Brought = Schema.fromJsonString(Schema.Unknown);
 
 describe("Atlassian's sign-in page", () => {

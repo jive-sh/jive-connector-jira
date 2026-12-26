@@ -43,7 +43,9 @@ export function* found({ token, parts, maybeImmutableIds }: Named): Effect.fn.Re
   return project.key === maybeKey.value && !isAnother ? Option.some(boardOf(token, project)) : Option.none();
 }
 
-export function* get(named: Named): Effect.fn.Return<{ readonly status: "found"; readonly resource: Board } | { readonly status: "missing" }, JiraFailure, JiraHttp> {
+export function* get(
+  named: Named,
+): Effect.fn.Return<{ readonly status: "found"; readonly resource: Board } | { readonly status: "missing" }, JiraFailure, JiraHttp> {
   const maybeFound = yield* found(named);
   return Option.isSome(maybeFound) ? { status: "found", resource: maybeFound.value } : { status: "missing" };
 }

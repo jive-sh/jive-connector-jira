@@ -30,7 +30,11 @@ export const unexpected = ({ answer, doing }: { readonly answer: JiraAnswer; rea
   new JiraFailure({ message: `${doing}: ${reasonOf(answer)} (HTTP ${answer.status})`, maybeCode: Option.none(), signInExpired: refusesToken(answer) });
 
 /** Reads a body Atlassian sent, or says it isn't the shape Atlassian documents. */
-export function* decoded<S extends Schema.ConstraintDecoder<unknown>>({ schema, answer, doing }: {
+export function* decoded<S extends Schema.ConstraintDecoder<unknown>>({
+  schema,
+  answer,
+  doing,
+}: {
   readonly schema: S;
   readonly answer: JiraAnswer;
   readonly doing: string;

@@ -9,10 +9,17 @@ const PKCE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 
 const failed = (reason: string): ConnectFailed => ({ _tag: "ConnectFailed", reason });
 
-const toBase64Url = (bytes: Uint8Array): string => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const toBase64Url = (bytes: Uint8Array): string =>
+  btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
 
 const sha256 = (text: string): Effect.Effect<Uint8Array> =>
-  Effect.map(Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (digest) => new Uint8Array(digest));
+  Effect.map(
+    Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
+    (digest) => new Uint8Array(digest),
+  );
 
 const isRedirect = (url: URL): boolean => `${url.origin}${url.pathname}` === REDIRECT_URI;
 
@@ -22,10 +29,12 @@ const isRedirect = (url: URL): boolean => `${url.origin}${url.pathname}` === RED
  * first exists there. The code is useless to anything that sees it without the verifier.
  */
 function* signIn(host: ConnectHost): Effect.fn.Return<string, ConnectFailed> {
-  if (host.kind !== "extension") return yield* Effect.fail(failed("Jira is connected from the Jive extension, which can read the address Atlassian sends the browser back to"));
+  if (host.kind !== "extension")
+    return yield* Effect.fail(failed("Jira is connected from the Jive extension, which can read the address Atlassian sends the browser back to"));
   const state = yield* host.random();
   const codeVerifier = yield* host.random();
-  if (!PKCE_VERIFIER.test(codeVerifier) || state === codeVerifier || state === "") return yield* Effect.fail(failed("the extension gave no usable random value"));
+  if (!PKCE_VERIFIER.test(codeVerifier) || state === codeVerifier || state === "")
+    return yield* Effect.fail(failed("the extension gave no usable random value"));
   const challenge = toBase64Url(yield* sha256(codeVerifier));
 
   const address = new URL(AUTHORIZE);
@@ -40,14 +49,18 @@ function* signIn(host: ConnectHost): Effect.fn.Return<string, ConnectFailed> {
     prompt: "consent",
     code_challenge: challenge,
     code_challenge_method: "S256",
-  })) address.searchParams.set(name, value);
+  }))
+    address.searchParams.set(name, value);
 
   const page = yield* host.open(address.href);
   const answer = yield* page.redirectTo(isRedirect);
   const brought = (name: string): Option.Option<string> => Option.fromNullOr(answer.searchParams.get(name));
   if (!Option.contains(brought("state"), state)) return yield* Effect.fail(failed("the answer isn't for this sign-in, so it wasn't used"));
   const maybeRefusal = brought("error");
-  if (Option.isSome(maybeRefusal)) return yield* Effect.fail(failed(maybeRefusal.value === "access_denied" ? "the sign-in was declined on Atlassian's page" : "Atlassian refused the sign-in"));
+  if (Option.isSome(maybeRefusal))
+    return yield* Effect.fail(
+      failed(maybeRefusal.value === "access_denied" ? "the sign-in was declined on Atlassian's page" : "Atlassian refused the sign-in"),
+    );
   const maybeCode = brought("code");
   if (Option.isNone(maybeCode) || maybeCode.value === "") return yield* Effect.fail(failed("Atlassian sent no code back"));
   return JSON.stringify({ code: maybeCode.value, codeVerifier });
@@ -55,7 +68,11 @@ function* signIn(host: ConnectHost): Effect.fn.Return<string, ConnectFailed> {
 
 export const connect: Connect = {
   hosts: jiraIdentity.connectHosts,
-  run: (host) => Effect.map(Effect.gen(() => signIn(host)), (blob) => ({ blob, maybeExpiresAt: Option.none(), refreshable: false })),
+  run: (host) =>
+    Effect.map(
+      Effect.gen(() => signIn(host)),
+      (blob) => ({ blob, maybeExpiresAt: Option.none(), refreshable: false }),
+    ),
 };
 
 export default connect;

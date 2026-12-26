@@ -52,10 +52,13 @@ describe("full task-board scope analysis", () => {
 });
 
 describe("each function's Jira calls", () => {
-  test.each([{ resourceType: "board" }, { resourceType: "task" }] as const)("need the permission the task-board contract gives for the $resourceType's", ({ resourceType }) => {
-    const requires = Object.fromEntries(Object.entries(functionCalls[resourceType]).map(([name, { requires }]) => [name, requires]));
-    expect(requires).toEqual({ ...taskBoard.resourceTypes[resourceType].requires });
-  });
+  test.each([{ resourceType: "board" }, { resourceType: "task" }] as const)(
+    "need the permission the task-board contract gives for the $resourceType's",
+    ({ resourceType }) => {
+      const requires = Object.fromEntries(Object.entries(functionCalls[resourceType]).map(([name, { requires }]) => [name, requires]));
+      expect(requires).toEqual({ ...taskBoard.resourceTypes[resourceType].requires });
+    },
+  );
 
   test("cover both permissions the contract declares for each type", () => {
     expect([...taskBoard.resourceTypes.board.permissions]).toEqual(["read", "write"]);
@@ -66,9 +69,12 @@ describe("each function's Jira calls", () => {
 describe("today's sign-in", () => {
   test("reaches the whole account, and no passkey signs for its site", () => {
     expect(jiraIdentity).toEqual({
-      system: "jira", name: "Jira", connectHosts: ["extension"],
+      system: "jira",
+      name: "Jira",
+      connectHosts: ["extension"],
       signIn: { _tag: "Offered", declaration: { inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] } },
-      reach: "account", passkeySites: [],
+      reach: "account",
+      passkeySites: [],
     });
   });
 

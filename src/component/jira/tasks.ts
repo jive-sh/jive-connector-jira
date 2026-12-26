@@ -32,18 +32,25 @@ const Issue = Schema.Struct({
   }),
 });
 const IssueAnswer = Schema.fromJsonString(Issue);
-const IssuePage = Schema.fromJsonString(Schema.Struct({
-  issues: Schema.Array(Issue),
-  isLast: Schema.OptionFromOptionalKey(Schema.Boolean),
-  nextPageToken: Schema.OptionFromOptionalNullOr(Schema.String),
-  /** What Jira says when it cut the results. */
-  warnings: Schema.OptionFromOptionalNullOr(Schema.Array(Schema.Unknown)),
-}));
+const IssuePage = Schema.fromJsonString(
+  Schema.Struct({
+    issues: Schema.Array(Issue),
+    isLast: Schema.OptionFromOptionalKey(Schema.Boolean),
+    nextPageToken: Schema.OptionFromOptionalNullOr(Schema.String),
+    /** What Jira says when it cut the results. */
+    warnings: Schema.OptionFromOptionalNullOr(Schema.Array(Schema.Unknown)),
+  }),
+);
 
 /** Jira writes "2026-11-30T20:15:00.000+0000", whose offset has no colon as the standard's does. */
 const millisecondsOf = (updated: string): number => Date.parse(updated.replace(/([+-]\d\d)(\d\d)$/, "$1:$2"));
 
-function* taskOf({ token, key, issue, doing }: {
+function* taskOf({
+  token,
+  key,
+  issue,
+  doing,
+}: {
   readonly token: JiraToken;
   readonly key: TaskKey;
   readonly issue: typeof Issue.Type;
@@ -68,7 +75,11 @@ function* taskOf({ token, key, issue, doing }: {
 }
 
 /** The issue with exactly this key. Jira answers a moved issue's old key with the issue where it is now, another board's. */
-export function* get({ token, parts, maybeImmutableIds }: {
+export function* get({
+  token,
+  parts,
+  maybeImmutableIds,
+}: {
   readonly token: JiraToken;
   readonly parts: Parts;
   /** Jira's own ids the grants pin; none when a matching grant has no pin. */
@@ -87,7 +98,12 @@ export function* get({ token, parts, maybeImmutableIds }: {
   return { status: "found", resource: yield* taskOf({ token, key, issue, doing }) };
 }
 
-function* pageOf({ token, project, maybePageToken, doing }: {
+function* pageOf({
+  token,
+  project,
+  maybePageToken,
+  doing,
+}: {
   readonly token: JiraToken;
   readonly project: string;
   /** The page to read, by the token Jira gave for it; none for the first. */
@@ -112,7 +128,13 @@ function* pageOf({ token, project, maybePageToken, doing }: {
 }
 
 /** Every task of one board, in the order of their keys, or a failure: a listing that isn't whole is never answered. */
-export function* list({ token, parent }: { readonly token: JiraToken; readonly parent: { readonly board: string } }): Effect.fn.Return<ReadonlyArray<Task>, JiraFailure, JiraHttp> {
+export function* list({
+  token,
+  parent,
+}: {
+  readonly token: JiraToken;
+  readonly parent: { readonly board: string };
+}): Effect.fn.Return<ReadonlyArray<Task>, JiraFailure, JiraHttp> {
   const doing = "listing the tasks";
   const maybeProject = projectKeyOf(parent.board);
   // Jira answers a search of a project it hides from this account with no issues, as if the board were empty.
@@ -133,10 +155,12 @@ export function* list({ token, parent }: { readonly token: JiraToken; readonly p
       const task = yield* taskOf({ token, key: maybeKey.value, issue, doing });
       tasks.set(task.id, task);
       bytes += new TextEncoder().encode(JSON.stringify(task)).byteLength;
-      if (tasks.size > MOST_TASKS || bytes > MOST_BYTES) return yield* jiraFailed(`${doing}: the board has more than one answer can hold, so none are answered`);
+      if (tasks.size > MOST_TASKS || bytes > MOST_BYTES)
+        return yield* jiraFailed(`${doing}: the board has more than one answer can hold, so none are answered`);
     }
     maybePageToken = page.nextPageToken;
-    if (Option.isNone(maybePageToken) && Option.contains(page.isLast, false)) return yield* jiraFailed(`${doing}: Jira gave no next page before the last one, so the listing isn't whole`);
+    if (Option.isNone(maybePageToken) && Option.contains(page.isLast, false))
+      return yield* jiraFailed(`${doing}: Jira gave no next page before the last one, so the listing isn't whole`);
     if (Option.isNone(maybePageToken) || Option.contains(page.isLast, true)) return [...tasks.values()];
     if (asked.has(maybePageToken.value)) return yield* jiraFailed(`${doing}: Jira sent the same page twice, so the listing isn't whole`);
     asked.add(maybePageToken.value);
