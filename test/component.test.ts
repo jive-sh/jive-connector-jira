@@ -123,7 +123,7 @@ describe("requested resources", () => {
 
   test("keeps both read types available on a pre-redesign connection", async () => {
     await t.run(async (ctx) => {
-      const row = first(await ctx.db.query("connections").collect());
+      const row = first(await ctx.db.query("connections").withIndex("by_creation_time").take(256));
       await ctx.db.replace(row._id, Struct.omit(row, ["resources"]));
     });
     expect(await query("connection:forOrganization", { organization: "org" })).toMatchObject([{ connection, resources: READ_ONLY_RESOURCES }]);
@@ -167,7 +167,7 @@ describe("read only", () => {
   test.each(WRITES)("$name says the connector is read only even to a stored grant of write, and Jira isn't asked", async ({ name, args }) => {
     jira.issues = [issue("ABC-1")];
     await t.run(async (ctx) => {
-      const held = first(await ctx.db.query("connections").collect());
+      const held = first(await ctx.db.query("connections").withIndex("by_creation_time").take(256));
       for (const resourceType of ["board", "task"])
         await ctx.db.insert("grants", { connection: held._id, holder: CALLER.holder, resourceType, instance: "*", names: "every", permission: "write" });
     });
@@ -521,7 +521,7 @@ describe("a board", () => {
 
   test("can't be created, whatever the grants, and Jira isn't asked", async () => {
     await t.run(async (ctx) => {
-      const held = first(await ctx.db.query("connections").collect());
+      const held = first(await ctx.db.query("connections").withIndex("by_creation_time").take(256));
       await ctx.db.insert("grants", { connection: held._id, holder: CALLER.holder, resourceType: "board", instance: "*", names: "every", permission: "write" });
     });
     expect(await run("boards:create", { connection, caller: CALLER, spec: { name: "ABC" } })).toMatchObject({ status: "refused" });
@@ -729,7 +729,7 @@ describe("the sign-in", () => {
   });
 
   test("is sealed at rest, and in no function's answer", async () => {
-    const stored = JSON.stringify(await t.run(async (ctx) => await ctx.db.query("connections").collect()));
+    const stored = JSON.stringify(await t.run(async (ctx) => await ctx.db.query("connections").withIndex("by_creation_time").take(256)));
     const status = JSON.stringify(await query("connection:status", { connection, organization: "org" }));
     for (const text of [stored, status]) expect(text).not.toContain("-token-");
   });
@@ -760,7 +760,7 @@ describe("the sign-in", () => {
     expect(await connectTo(["*"], "org2")).toMatchObject({ status: "refused", reason: expect.stringContaining("other permissions") });
     expect(jira.ended).toEqual(["refresh-token-2"]);
     expect(reads()).toEqual([]);
-    expect(await t.run(async (ctx) => (await ctx.db.query("connections").collect()).length)).toBe(1);
+    expect(await t.run(async (ctx) => (await ctx.db.query("connections").withIndex("by_creation_time").take(256)).length)).toBe(1);
   });
 
   test.each([
@@ -831,7 +831,8 @@ describe("the sign-in", () => {
 
   const due = () =>
     t.run(async (ctx) => {
-      for (const one of await ctx.db.query("connections").collect()) await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 });
+      for (const one of await ctx.db.query("connections").withIndex("by_creation_time").take(256))
+        await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 });
     });
 
   test("due to end is renewed once, whoever asks at the same time, and its new refresh token kept", async () => {
@@ -907,7 +908,8 @@ describe("the account's status", () => {
   const status = async () => first(accountsIn(await query("connection:forOrganization", { organization: "org" }))).status;
   const endsSoon = () =>
     t.run(async (ctx) => {
-      for (const one of await ctx.db.query("connections").collect()) await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 });
+      for (const one of await ctx.db.query("connections").withIndex("by_creation_time").take(256))
+        await ctx.db.patch(one._id, { expiresAt: Date.now() + 1000 });
     });
   beforeEach(async () => {
     jira.issues = [issue("ABC-1")];
