@@ -101,8 +101,14 @@ describe("requested resources", () => {
   test("warns about the dropped board on replacement and keeps only the checked task", async () => {
     const requested = READ_ONLY_RESOURCES.filter(({ resourceType }) => resourceType === "task");
     const replacing = { connection, organization: "org" };
-    const Offers = Schema.Array(Schema.Struct({ resourceType: Schema.String, label: Schema.String, permissions: Schema.Array(Schema.String) }));
-    const board = first(reader(Offers)(await query("connection:offers", {})).filter(({ resourceType }) => resourceType === "board"));
+    const Providers = Schema.Array(
+      Schema.Struct({ resourceTypes: Schema.Array(Schema.Struct({ name: Schema.String, label: Schema.String, permissions: Schema.Array(Schema.String) })) }),
+    );
+    const board = first(
+      reader(Providers)(await query("connection:schema", {}))
+        .flatMap(({ resourceTypes }) => resourceTypes)
+        .filter(({ name }) => name === "board"),
+    );
     expect(board).toMatchObject({ permissions: ["read"] });
     const base = reader(Schema.StructWithRest(Schema.Struct({ warning: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)]))(
       await query("connection:request", { requested }),
