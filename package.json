@@ -2,11 +2,11 @@
   "$schema": "./package.schema.json",
   "name": "jive-connector-jira",
   "description": "A Jive connector to Jira Cloud: a Convex component that reads boards and tasks through connected Atlassian accounts, implementing jive-resource-provider-task-board's contract.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "jive:cicd:get-config": "jive-connector cicd get-config",
+    "jive:cicd:build:plan": "jive-connector cicd build-plan",
     "jive:cicd:build": "jive-connector cicd build",
     "jive:cicd:audit": "jive-connector cicd audit",
     "jive:cicd:deploy:plan": "jive-connector cicd deploy-plan",
@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "effect": "4.1.7",
-    "jive-abstract-connector": "0.23.0",
+    "jive-abstract-connector": "0.25.0",
     "jive-resource-provider-task-board": "0.2.0"
   },
   "peerDependencies": {
@@ -29,19 +29,5 @@
     "convex-test": "0.0.75",
     "typescript": "^5.9.3"
   },
-  "jive": {
-    "cicd": {
-      "deploy": {
-        "verb": "Publish Tag",
-        "branches": {
-          "main": ["latest"]
-        },
-        "previews": false,
-        "sequentially": true
-      },
-      "runsOnPullRequests": true,
-      "runsOn": "ubuntu-latest",
-      "requiredSecrets": ["NPM_TOKEN"]
-    }
-  }
+  "jive": {}
 }
