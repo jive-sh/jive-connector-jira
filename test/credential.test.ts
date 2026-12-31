@@ -72,7 +72,17 @@ describe("today's sign-in", () => {
       system: "jira",
       name: "Jira",
       connectHosts: ["extension"],
-      signIn: { _tag: "Offered", declaration: { inputs: [], steps: [{ kind: "oauth-pkce" }, { kind: "done" }] } },
+      signIn: {
+        _tag: "Offered",
+        canonicalType: "account",
+        label: "Atlassian account",
+        description: "Sign in with your Atlassian account via OAuth.",
+        declaration: {
+          signInHost: "auth.atlassian.com",
+          inputs: [],
+          steps: [{ kind: "oauth-pkce" }, { kind: "done" }],
+        },
+      },
       reach: "account",
       passkeySites: [],
     });

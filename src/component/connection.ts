@@ -5,6 +5,8 @@ export const {
   forOrganization,
   types,
   schema,
+  options,
+  setupSteps,
   forget,
   allow,
   issue,
@@ -18,6 +20,8 @@ export const {
   passkeySignerOf,
 } = connector.connection;
 export const completeSetupStep: typeof connector.connection.completeSetupStep = connector.connection.completeSetupStep;
+export const startSetupStep: typeof connector.connection.startSetupStep = connector.connection.startSetupStep;
+export const pollSetupStep: typeof connector.connection.pollSetupStep = connector.connection.pollSetupStep;
 export const request: typeof connector.connection.request = connector.connection.request;
 export const exportSealed: typeof connector.connection.exportSealed = connector.connection.exportSealed;
 export const importSealed: typeof connector.connection.importSealed = connector.connection.importSealed;

@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { convexTest, type TestConvex } from "convex-test";
 import { makeFunctionReference } from "convex/server";
 import { Array as Arr, Effect, Option, Record as Rec, Schema, Struct, pipe } from "effect";
+import { taskBoard } from "jive-resource-provider-task-board";
 import { READ_ONLY_RESOURCES } from "../src/component/credential";
 import schema from "../src/component/schema";
 import { jiraSystem } from "../src/component/jira/system";
@@ -135,16 +136,68 @@ describe("requested resources", () => {
     expect(await query("connection:forOrganization", { organization: "org" })).toMatchObject([{ connection, resources: READ_ONLY_RESOURCES }]);
   });
 
-  test("connection.schema describes the read-only task-board provider", async () => {
-    expect(await query("connection:schema", {})).toEqual([
-      expect.objectContaining({
+  test("connection.schema describes the read-only task-board provider with permissionCapabilities", async () => {
+    const Providers = Schema.Array(
+      Schema.Struct({
+        provider: Schema.String,
+        resourceTypes: Schema.Array(
+          Schema.Struct({
+            name: Schema.String,
+            module: Schema.String,
+            permissions: Schema.Array(Schema.String),
+            permissionCapabilities: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+          }),
+        ),
+      }),
+    );
+    const decoded = Schema.decodeUnknownSync(Providers)(await query("connection:schema", {}));
+    const readOnly = (capabilities: Readonly<Record<string, ReadonlyArray<string>>>) => Rec.filter(capabilities, (_, permission) => permission === "read");
+    expect(decoded).toEqual([
+      {
         provider: "task-board",
         resourceTypes: [
-          expect.objectContaining({ name: "board", module: "boards", permissions: ["read"] }),
-          expect.objectContaining({ name: "task", module: "tasks", permissions: ["read"] }),
+          {
+            name: "board",
+            module: "boards",
+            permissions: ["read"],
+            permissionCapabilities: Option.some(readOnly(taskBoard.resourceTypes.board.permissionCapabilities)),
+          },
+          {
+            name: "task",
+            module: "tasks",
+            permissions: ["read"],
+            permissionCapabilities: Option.some(readOnly(taskBoard.resourceTypes.task.permissionCapabilities)),
+          },
         ],
-      }),
+      },
     ]);
+    for (const resourceType of decoded.flatMap((provider) => provider.resourceTypes)) {
+      const maybeCapabilities = resourceType.permissionCapabilities;
+      expect(Option.isSome(maybeCapabilities)).toBe(true);
+      if (Option.isSome(maybeCapabilities)) {
+        const capabilities = maybeCapabilities.value;
+        expect(Object.keys(capabilities)).toEqual(["read"]);
+        for (const entries of Object.values(capabilities)) {
+          expect(entries.length).toBeGreaterThan(0);
+          expect(entries.every((entry) => entry.trim().length > 0)).toBe(true);
+        }
+      }
+    }
+  });
+
+  test("connection.options exposes the declared Atlassian account option and connection.setupSteps is empty", async () => {
+    expect(await query("connection:options", {})).toEqual([
+      {
+        id: "default",
+        label: "Atlassian account",
+        description: "Sign in with your Atlassian account via OAuth.",
+        canonicalType: "account",
+        signInHost: "auth.atlassian.com",
+        inputs: [],
+        steps: [{ kind: "oauth-pkce" }, { kind: "done" }],
+      },
+    ]);
+    expect(await query("connection:setupSteps", {})).toEqual([]);
   });
 });
 
