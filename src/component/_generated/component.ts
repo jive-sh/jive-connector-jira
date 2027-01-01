@@ -586,11 +586,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       list: FunctionReference<
         "action",
         "internal",
-        {
-          connection: string;
-          organization: string;
-          parent: { board: string };
-        },
+        { connection: string; organization: string; parent: { board: string } },
         | {
             resources: Array<{
               assignee: string | null;
