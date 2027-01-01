@@ -1,3 +1,3 @@
 import { connector } from "./connector";
 
-export const { create, get, list, update, remove } = connector.resourceType("task");
+export const { create, get, list, update, remove, resolve } = connector.resourceType("task");

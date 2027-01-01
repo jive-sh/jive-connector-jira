@@ -62,9 +62,9 @@ type ResourceType = "board" | "task";
 type FunctionName = "create" | "get" | "list" | "update" | "remove";
 
 /**
- * Each function of each resource type and the Jira calls behind it. Today only `get` and `list` are written
- * (src/component/jira/boards.ts, tasks.ts); every other function answers "the Jira connector is read only"
- * (src/component/jira/system.ts) and the connector declares no `write` for `connection.allow` to grant.
+ * Each function of each resource type and the Jira calls behind it. Today only `get`, `list`, and `resolve` are written
+ * (src/component/jira/boards.ts, tasks.ts); every write answers "the Jira connector is read only"
+ * (src/component/jira/system.ts) and the connector declares no `write` permission.
  */
 const FUNCTIONS: { readonly [Type in ResourceType]: { readonly [Name in FunctionName]: FunctionCalls } } = {
   board: {

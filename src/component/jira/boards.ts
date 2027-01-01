@@ -1,9 +1,10 @@
 import { Option, Record as Rec, Schema, type Effect } from "effect";
+import { reachIncludes, type SystemResolveResult } from "jive-abstract-connector";
 import { jiraPath } from "./apiPath";
 import { decoded, isMissing, succeeded, unexpected } from "./answers";
 import { jiraFailed, type JiraFailure } from "./failure";
 import { JiraHttp, type JiraToken } from "./http/interface";
-import { boardId, projectKeyOf, type Parts } from "./keys";
+import { boardId, numericIdOf, projectKeyOf, type Parts } from "./keys";
 
 /** A board is a Jira project: every issue belongs to exactly one, and its key is what people name it by. */
 export interface Board {
@@ -22,31 +23,74 @@ const ProjectPage = Schema.fromJsonString(Schema.Struct({ isLast: Schema.Boolean
 
 const boardOf = (token: JiraToken, { key, name }: typeof Project.Type): Board => ({ id: boardId(key), name, url: `${token.siteUrl}/browse/${key}` });
 
+function* fetchProject({
+  token,
+  projectIdOrKey,
+  doing,
+}: {
+  readonly token: JiraToken;
+  readonly projectIdOrKey: string;
+  readonly doing: string;
+}): Effect.fn.Return<Option.Option<typeof Project.Type>, JiraFailure, JiraHttp> {
+  const http = yield* JiraHttp;
+  const answer = yield* http.read({ accessToken: token.accessToken, path: jiraPath(token.cloudId, "project", projectIdOrKey), query: {} });
+  if (isMissing(answer)) return Option.none();
+  if (!succeeded(answer)) return yield* unexpected({ answer, doing });
+  return Option.some(yield* decoded({ schema: ProjectAnswer, answer, doing }));
+}
+
 interface Named {
   readonly token: JiraToken;
   readonly parts: Parts;
-  /** Jira's own ids the grants pin; none when a matching grant has no pin. */
-  readonly maybeImmutableIds: Option.Option<ReadonlyArray<string>>;
+  readonly reach: ReadonlyArray<string>;
 }
 
-/** The project with exactly this key. Jira answers a project's old key with the project, which no grant of the old key names. */
-export function* found({ token, parts, maybeImmutableIds }: Named): Effect.fn.Return<Option.Option<Board>, JiraFailure, JiraHttp> {
+/** The project with exactly this key. Jira answers a project's old key with the project, which isn't the board named by the old key. */
+export function* found({ token, parts, reach }: Named): Effect.fn.Return<Option.Option<Board>, JiraFailure, JiraHttp> {
   const doing = "reading the board";
   const maybeKey = Option.flatMap(Rec.get(parts, "board"), projectKeyOf);
   if (Option.isNone(maybeKey)) return Option.none();
-  const http = yield* JiraHttp;
-  const answer = yield* http.read({ accessToken: token.accessToken, path: jiraPath(token.cloudId, "project", maybeKey.value), query: {} });
-  if (isMissing(answer)) return Option.none();
-  if (!succeeded(answer)) return yield* unexpected({ answer, doing });
-  const project = yield* decoded({ schema: ProjectAnswer, answer, doing });
-  const isAnother = Option.exists(maybeImmutableIds, (pinned) => !pinned.includes(project.id));
-  return project.key === maybeKey.value && !isAnother ? Option.some(boardOf(token, project)) : Option.none();
+  if (!reachIncludes(reach, maybeKey.value)) return yield* jiraFailed(`the connection doesn't reach "${boardId(maybeKey.value)}"`);
+  const maybeProject = yield* fetchProject({ token, projectIdOrKey: maybeKey.value, doing });
+  if (Option.isNone(maybeProject)) return Option.none();
+  const project = maybeProject.value;
+  if (project.key !== maybeKey.value) return Option.none();
+  if (!reachIncludes(reach, project.key)) return yield* jiraFailed(`the connection doesn't reach "${boardId(project.key)}"`);
+  return Option.some(boardOf(token, project));
+}
+
+/** Maps a Jira project key to Jira's lasting numeric project ID. */
+export function* resolve({ token, parts, reach }: Named): Effect.fn.Return<SystemResolveResult, JiraFailure, JiraHttp> {
+  const doing = "resolving the board";
+  const maybeKey = Option.flatMap(Rec.get(parts, "board"), projectKeyOf);
+  if (Option.isNone(maybeKey)) return { status: "not_found" };
+  if (!reachIncludes(reach, maybeKey.value)) return yield* jiraFailed(`the connection doesn't reach "${boardId(maybeKey.value)}"`);
+  const maybeProject = yield* fetchProject({ token, projectIdOrKey: maybeKey.value, doing });
+  if (Option.isNone(maybeProject)) return { status: "not_found" };
+  const project = maybeProject.value;
+  if (project.key !== maybeKey.value) return { status: "not_found" };
+  if (!reachIncludes(reach, project.key)) return yield* jiraFailed(`the connection doesn't reach "${boardId(project.key)}"`);
+  const maybeImmutableId = numericIdOf(project.id);
+  if (Option.isNone(maybeImmutableId)) return yield* jiraFailed(`${doing}: Atlassian's answer isn't in the shape its API documents`);
+  return { status: "resolved", immutableId: maybeImmutableId.value };
 }
 
 export function* get(
-  named: Named,
+  input: Named & { readonly id: string },
 ): Effect.fn.Return<{ readonly status: "found"; readonly resource: Board } | { readonly status: "missing" }, JiraFailure, JiraHttp> {
-  const maybeFound = yield* found(named);
+  const { token, id, parts, reach } = input;
+  const doing = "reading the board";
+  const maybeNumericId = numericIdOf(id);
+  if (Option.isSome(maybeNumericId)) {
+    const maybeProject = yield* fetchProject({ token, projectIdOrKey: maybeNumericId.value, doing });
+    if (Option.isNone(maybeProject)) return { status: "missing" };
+    const project = maybeProject.value;
+    if (project.id !== maybeNumericId.value) return { status: "missing" };
+    if (Option.isNone(projectKeyOf(project.key))) return yield* jiraFailed(`${doing}: Atlassian's answer isn't in the shape its API documents`);
+    if (!reachIncludes(reach, project.key)) return yield* jiraFailed(`the connection doesn't reach "${boardId(project.key)}"`);
+    return { status: "found", resource: boardOf(token, project) };
+  }
+  const maybeFound = yield* found({ token, parts, reach });
   return Option.isSome(maybeFound) ? { status: "found", resource: maybeFound.value } : { status: "missing" };
 }
 

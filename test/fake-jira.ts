@@ -179,10 +179,9 @@ export class FakeJira {
     if (asked === "search/jql") return this.issuePage(query);
     const named = (kind: string): Option.Option<string> => (path.length === 2 && Option.contains(Arr.head(path), kind) ? Arr.last(path) : Option.none());
     const now = (former: ReadonlyMap<string, string>, key: string): string => Option.getOrElse(Option.fromUndefinedOr(former.get(key)), () => key);
-    const maybeFound = Option.orElse(
-      Option.flatMap(named("project"), (key) => Arr.findFirst(this.projects, (one) => one.key === now(this.renamedProjects, key))),
-      () => Option.flatMap(named("issue"), (key) => Arr.findFirst(this.issues, (one) => one.key === now(this.moved, key.toUpperCase()))),
-    );
+    const findProject = (idOrKey: string) => Arr.findFirst(this.projects, (one) => one.id === idOrKey || one.key === now(this.renamedProjects, idOrKey));
+    const findIssue = (idOrKey: string) => Arr.findFirst(this.issues, (one) => one.id === idOrKey || one.key === now(this.moved, idOrKey.toUpperCase()));
+    const maybeFound = Option.orElse(Option.flatMap(named("project"), findProject), () => Option.flatMap(named("issue"), findIssue));
     return Option.match(maybeFound, { onNone: notFound, onSome: (one) => Response.json(one) });
   }
 

@@ -30,7 +30,6 @@ const ENVIRONMENT = [
 ] as const;
 const before = ENVIRONMENT.map((name) => ({ name, maybeValue: Option.fromUndefinedOr(process.env[name]) }));
 
-const CALLER = { holder: "workflow:org/contracts", organization: "org" };
 type Args = Record<string, unknown>;
 
 const connectedAs = (answer: unknown): string =>
@@ -42,9 +41,6 @@ let connection: string;
 
 const run = (name: string, args: Args) => t.action(makeFunctionReference<"action", Args, unknown>(name), args);
 const query = (name: string, args: Args) => t.query(makeFunctionReference<"query", Args, unknown>(name), args);
-const mutation = (name: string, args: Args) => t.mutation(makeFunctionReference<"mutation", Args, unknown>(name), args);
-const allow = (conn: string, grants: ReadonlyArray<Args>) =>
-  mutation("connection:allow", { connection: conn, organization: "org", holder: CALLER.holder, grants: [...grants] });
 
 beforeEach(async () => {
   await jira.stop();
@@ -62,10 +58,6 @@ beforeEach(async () => {
       blob: BROUGHT,
     }),
   );
-  await allow(connection, [
-    { resourceType: "board", instance: "*", permission: "read" },
-    { resourceType: "task", instance: "*", permission: "read" },
-  ]);
   jira.seen = [];
 });
 
@@ -97,11 +89,10 @@ describe("server OAuth refresh expiry contract", () => {
         blob: JSON.stringify({ code: CODE, codeVerifier: VERIFIER }),
       }),
     );
-    await allow(serverConn, [{ resourceType: "board", instance: "*", permission: "read" }]);
 
     // Revoke both access and refresh tokens on Atlassian's side.
     jira.endSignIns();
-    const answer = await run("boards:list", { connection: serverConn, caller: CALLER, parent: {} });
+    const answer = await run("boards:list", { connection: serverConn, organization: "org", parent: {} });
     expect(answer).toMatchObject({ status: "refused" });
     expect(JSON.stringify(answer)).not.toContain(clientSecret);
     expect(JSON.stringify(answer)).not.toContain(JIRA_WROTE);
@@ -115,7 +106,7 @@ describe("tasks:list project metadata failure contracts", () => {
     for (const status of [403, 429, 500]) {
       jira.seen = [];
       jira.maybeBroken = Option.some({ status, headers: status === 429 ? { "retry-after": "12" } : {} });
-      const answer = await run("tasks:list", { connection, caller: CALLER, parent: { board: "abc" } });
+      const answer = await run("tasks:list", { connection, organization: "org", parent: { board: "abc" } });
       expect(answer).toMatchObject({ status: "refused" });
       expect(JSON.stringify(answer)).not.toContain(JIRA_WROTE);
       expect(jira.seen.some(({ path }) => path.includes("search/jql"))).toBe(false);
@@ -125,7 +116,7 @@ describe("tasks:list project metadata failure contracts", () => {
     // 401 during project lookup (with refresh revoked) expires connection.
     jira.maybeBroken = Option.none();
     jira.endSignIns();
-    const expired = await run("tasks:list", { connection, caller: CALLER, parent: { board: "abc" } });
+    const expired = await run("tasks:list", { connection, organization: "org", parent: { board: "abc" } });
     expect(expired).toMatchObject({ status: "refused" });
     expect(JSON.stringify(expired)).not.toContain(JIRA_WROTE);
     expect(await query("connection:forOrganization", { organization: "org" })).toMatchObject([{ connection, status: { _tag: "SignInExpired" } }]);
@@ -160,7 +151,7 @@ describe("boards:list mid-pagination failure contracts", () => {
         return Response.json({ errorMessages: [JIRA_WROTE] }, { status: failureStatus, headers: failureStatus === 429 ? { "retry-after": "30" } : {} });
       });
 
-      const answer = await run("boards:list", { connection, caller: CALLER, parent: {} });
+      const answer = await run("boards:list", { connection, organization: "org", parent: {} });
       expect(answer).toMatchObject({ status: "refused" });
       expect(JSON.stringify(answer)).not.toContain(JIRA_WROTE);
       expect(pageCalls).toBe(2);

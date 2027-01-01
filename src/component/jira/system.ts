@@ -15,8 +15,8 @@ const readOnly = () => Effect.succeed(READ_ONLY);
 const NO_CREDENTIAL = { status: "refused" as const, reason: "the Jira connector gives no job a credential; a job reads boards and tasks through it" };
 
 /**
- * Jira as a connector's system: what `defineConnector` runs, each function after the grant it needs was checked. The
- * token is only ever in memory, and no function answers with it.
+ * Jira as a connector's system: what `defineConnector` runs, each function after organization ownership, enabled
+ * resource types, and reach were checked. The token is only ever in memory, and no function answers with it.
  */
 export const jiraSystem = (addresses: () => AtlassianAddresses) => {
   const run = <A>(step: () => Effect.fn.Return<A, JiraFailure, JiraHttp>): Effect.Effect<A, JiraFailure> =>
@@ -47,6 +47,7 @@ export const jiraSystem = (addresses: () => AtlassianAddresses) => {
         list: (input: Parameters<typeof boards.list>[0]) => ofConnection(run(() => boards.list(input))),
         update: readOnly,
         remove: readOnly,
+        resolve: (input: Parameters<typeof boards.resolve>[0]) => ofConnection(run(() => boards.resolve(input))),
       },
       task: {
         create: readOnly,
@@ -54,6 +55,7 @@ export const jiraSystem = (addresses: () => AtlassianAddresses) => {
         list: (input: Parameters<typeof tasks.list>[0]) => ofConnection(run(() => tasks.list(input))),
         update: readOnly,
         remove: readOnly,
+        resolve: (input: Parameters<typeof tasks.resolve>[0]) => ofConnection(run(() => tasks.resolve(input))),
       },
     },
   };
