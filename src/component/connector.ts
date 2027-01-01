@@ -1,5 +1,5 @@
 import { Option, Record as Rec } from "effect";
-import { connectionOptionsOf, defineConnector } from "jive-abstract-connector";
+import { connectionOptionsOf, defineConnector, segmentedId } from "jive-abstract-connector";
 import { taskBoard } from "jive-resource-provider-task-board";
 import { jiraIdentity } from "../identity";
 import { ATLASSIAN } from "./jira/http/impl";
@@ -11,26 +11,33 @@ type ReadOnly<Type> = Omit<Type, "permissions"> & { readonly permissions: readon
 
 const { board, task } = taskBoard.resourceTypes;
 
+/** Jira project keys always start with a letter, so purely numeric project IDs pass through to the opaque-ID path. */
+const jiraBoardId = segmentedId({
+  parts: [{ name: "board", allowed: /^[A-Za-z][A-Za-z0-9_]{1,99}$/ }],
+  ignoresCase: true,
+  reach: "board",
+});
+
 const readOnlyCapabilities = (capabilities: Readonly<Record<string, ReadonlyArray<string>>>): Readonly<Record<string, ReadonlyArray<string>>> =>
   Rec.filter(capabilities, (_, permission) => permission === "read");
 
 /**
- * The task-board provider with `read` its only permission. `create`, `update` and `remove` still need `write`, which
- * `connection.allow` then has none of to give, so the gate refuses every write before the credential is opened.
+ * The task-board provider with `read` its only permission. The connector declares no `write` permission, and every
+ * write handler refuses without calling Jira.
  */
 const readOnlyTaskBoard: Omit<typeof taskBoard, "resourceTypes"> & {
   readonly resourceTypes: { readonly board: ReadOnly<TaskBoardTypes["board"]>; readonly task: ReadOnly<TaskBoardTypes["task"]> };
 } = {
   ...taskBoard,
   resourceTypes: {
-    board: { ...board, permissions: ["read"] as const, permissionCapabilities: readOnlyCapabilities(board.permissionCapabilities) },
+    board: { ...board, id: jiraBoardId, permissions: ["read"] as const, permissionCapabilities: readOnlyCapabilities(board.permissionCapabilities) },
     task: { ...task, permissions: ["read"] as const, permissionCapabilities: readOnlyCapabilities(task.permissionCapabilities) },
   },
 };
 
 const setting = (name: "JIRA_API_URL" | "JIRA_AUTH_URL" | "REQUIRE_ACCOUNT_ACTIVATION"): Option.Option<string> => Option.fromUndefinedOr(process.env[name]);
 
-/** Jira behind `defineConnector`'s check of the grant and the connection's reach, which every function here goes through. */
+/** Jira behind `defineConnector`'s check of organization ownership, enabled resources, and reach, which every function here goes through. */
 export const connector: ReturnType<typeof defineConnector<readonly [typeof readOnlyTaskBoard], JiraToken>> = defineConnector({
   providers: [readOnlyTaskBoard],
   connectionOptions: connectionOptionsOf(jiraIdentity.signIn),

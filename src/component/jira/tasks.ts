@@ -1,5 +1,6 @@
 import type { Infer } from "convex/values";
 import { Option, Schema, type Effect } from "effect";
+import { reachIncludes, type SystemResolveResult } from "jive-abstract-connector";
 import type { taskBoard } from "jive-resource-provider-task-board";
 import { jiraPath } from "./apiPath";
 import { decoded, isMissing, succeeded, unexpected } from "./answers";
@@ -7,7 +8,7 @@ import { found as foundBoard } from "./boards";
 import { DocumentNode, textOf } from "./description";
 import { jiraFailed, type JiraFailure } from "./failure";
 import { JiraHttp, type JiraToken } from "./http/interface";
-import { boardId, projectKeyOf, taskId, taskKeyOf, type Parts, type TaskKey } from "./keys";
+import { boardId, numericIdOf, projectKeyOf, taskId, taskKeyFromIssueKey, taskKeyOf, type Parts, type TaskKey } from "./keys";
 
 export type Task = Infer<typeof taskBoard.resourceTypes.task.resource>;
 /** What a task has null for where Jira has nothing. */
@@ -31,6 +32,8 @@ const Issue = Schema.Struct({
     updated: Schema.String,
   }),
 });
+const IssueIdentity = Schema.Struct({ id: Schema.String, key: Schema.String });
+const IssueIdentityAnswer = Schema.fromJsonString(IssueIdentity);
 const IssueAnswer = Schema.fromJsonString(Issue);
 const IssuePage = Schema.fromJsonString(
   Schema.Struct({
@@ -74,27 +77,73 @@ function* taskOf({
   };
 }
 
-/** The issue with exactly this key. Jira answers a moved issue's old key with the issue where it is now, another board's. */
-export function* get({
+/** Maps `<projectKey>/<issueKey>` to Jira's lasting numeric issue ID. */
+export function* resolve({
   token,
   parts,
-  maybeImmutableIds,
+  reach,
 }: {
   readonly token: JiraToken;
   readonly parts: Parts;
-  /** Jira's own ids the grants pin; none when a matching grant has no pin. */
-  readonly maybeImmutableIds: Option.Option<ReadonlyArray<string>>;
+  readonly reach: ReadonlyArray<string>;
+}): Effect.fn.Return<SystemResolveResult, JiraFailure, JiraHttp> {
+  const doing = "resolving the task";
+  const maybeKey = taskKeyOf(parts);
+  if (Option.isNone(maybeKey)) return { status: "not_found" };
+  const key = maybeKey.value;
+  if (!reachIncludes(reach, key.project)) return yield* jiraFailed(`the connection doesn't reach "${boardId(key.project)}"`);
+  const http = yield* JiraHttp;
+  const answer = yield* http.read({ accessToken: token.accessToken, path: jiraPath(token.cloudId, "issue", key.issue), query: { fields: "summary" } });
+  if (isMissing(answer)) return { status: "not_found" };
+  if (!succeeded(answer)) return yield* unexpected({ answer, doing });
+  const issue = yield* decoded({ schema: IssueIdentityAnswer, answer, doing });
+  if (issue.key !== key.issue) return { status: "not_found" };
+  const maybeImmutableId = numericIdOf(issue.id);
+  if (Option.isNone(maybeImmutableId)) return yield* jiraFailed(`${doing}: Atlassian's answer isn't in the shape its API documents`);
+  return { status: "resolved", immutableId: maybeImmutableId.value };
+}
+
+/** The issue with this key or numeric Jira ID. Jira answers a moved issue's old key with the issue where it is now, another board's. */
+export function* get({
+  token,
+  id,
+  parts,
+  reach,
+}: {
+  readonly token: JiraToken;
+  readonly id: string;
+  readonly parts: Parts;
+  readonly reach: ReadonlyArray<string>;
 }): Effect.fn.Return<{ readonly status: "found"; readonly resource: Task } | { readonly status: "missing" }, JiraFailure, JiraHttp> {
   const doing = "reading the task";
+  const maybeNumericId = numericIdOf(id);
+  if (Option.isSome(maybeNumericId)) {
+    const http = yield* JiraHttp;
+    const answer = yield* http.read({
+      accessToken: token.accessToken,
+      path: jiraPath(token.cloudId, "issue", maybeNumericId.value),
+      query: { fields: FIELDS },
+    });
+    if (isMissing(answer)) return { status: "missing" };
+    if (!succeeded(answer)) return yield* unexpected({ answer, doing });
+    const issue = yield* decoded({ schema: IssueAnswer, answer, doing });
+    if (issue.id !== maybeNumericId.value) return { status: "missing" };
+    const maybeKey = taskKeyFromIssueKey(issue.key);
+    if (Option.isNone(maybeKey)) return yield* jiraFailed(`${doing}: Atlassian's answer isn't in the shape its API documents`);
+    const key = maybeKey.value;
+    if (!reachIncludes(reach, key.project)) return yield* jiraFailed(`the connection doesn't reach "${boardId(key.project)}"`);
+    return { status: "found", resource: yield* taskOf({ token, key, issue, doing }) };
+  }
   const maybeKey = taskKeyOf(parts);
   if (Option.isNone(maybeKey)) return { status: "missing" };
   const key = maybeKey.value;
+  if (!reachIncludes(reach, key.project)) return yield* jiraFailed(`the connection doesn't reach "${boardId(key.project)}"`);
   const http = yield* JiraHttp;
   const answer = yield* http.read({ accessToken: token.accessToken, path: jiraPath(token.cloudId, "issue", key.issue), query: { fields: FIELDS } });
   if (isMissing(answer)) return { status: "missing" };
   if (!succeeded(answer)) return yield* unexpected({ answer, doing });
   const issue = yield* decoded({ schema: IssueAnswer, answer, doing });
-  if (issue.key !== key.issue || Option.exists(maybeImmutableIds, (pinned) => !pinned.includes(issue.id))) return { status: "missing" };
+  if (issue.key !== key.issue) return { status: "missing" };
   return { status: "found", resource: yield* taskOf({ token, key, issue, doing }) };
 }
 
@@ -131,14 +180,16 @@ function* pageOf({
 export function* list({
   token,
   parent,
+  reach,
 }: {
   readonly token: JiraToken;
   readonly parent: { readonly board: string };
+  readonly reach: ReadonlyArray<string>;
 }): Effect.fn.Return<ReadonlyArray<Task>, JiraFailure, JiraHttp> {
   const doing = "listing the tasks";
   const maybeProject = projectKeyOf(parent.board);
   // Jira answers a search of a project it hides from this account with no issues, as if the board were empty.
-  const maybeBoard = yield* foundBoard({ token, parts: { board: parent.board }, maybeImmutableIds: Option.none() });
+  const maybeBoard = yield* foundBoard({ token, parts: { board: parent.board }, reach });
   if (Option.isNone(maybeProject) || Option.isNone(maybeBoard)) {
     return yield* jiraFailed(`${doing}: there is no such board, or the connected account can't see it`);
   }

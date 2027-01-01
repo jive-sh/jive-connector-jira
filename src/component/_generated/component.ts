@@ -27,11 +27,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       create: FunctionReference<
         "action",
         "internal",
-        {
-          caller: { holder: string; organization: string };
-          connection: string;
-          spec: { name: string };
-        },
+        { connection: string; organization: string; spec: { name: string } },
         | {
             resource: { id: string; name: string; url: string };
             status: "ready";
@@ -51,11 +47,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       get: FunctionReference<
         "action",
         "internal",
-        {
-          caller: { holder: string; organization: string };
-          connection: string;
-          id: string;
-        },
+        { connection: string; id: string; organization: string },
         | {
             resource: { id: string; name: string; url: string };
             status: "found";
@@ -67,11 +59,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       list: FunctionReference<
         "action",
         "internal",
-        {
-          caller: { holder: string; organization: string };
-          connection: string;
-          parent: {};
-        },
+        { connection: string; organization: string; parent: {} },
         | {
             resources: Array<{ id: string; name: string; url: string }>;
             status: "listed";
@@ -82,14 +70,19 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       remove: FunctionReference<
         "action",
         "internal",
-        {
-          caller: { holder: string; organization: string };
-          connection: string;
-          id: string;
-        },
+        { connection: string; id: string; organization: string },
         | { status: "removed" }
         | { status: "missing" }
         | { reason: string; status: "personNeeded"; url: string }
+        | { reason: string; status: "refused" },
+        Name
+      >;
+      resolve: FunctionReference<
+        "action",
+        "internal",
+        { connection: string; name: string; organization: string },
+        | { immutableId: string; status: "resolved" }
+        | { status: "not_found" }
         | { reason: string; status: "refused" },
         Name
       >;
@@ -97,10 +90,10 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "action",
         "internal",
         {
-          caller: { holder: string; organization: string };
           changes: { name?: string };
           connection: string;
           id: string;
+          organization: string;
         },
         | {
             resource: { id: string; name: string; url: string };
@@ -135,21 +128,11 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         boolean,
         Name
       >;
-      allow: FunctionReference<
+      clearGrants: FunctionReference<
         "mutation",
         "internal",
-        {
-          connection: string;
-          grants: Array<{
-            immutableId?: string;
-            instance: string;
-            permission: string;
-            resourceType: string;
-          }>;
-          holder: string;
-          organization: string;
-        },
-        null,
+        { limit?: number },
+        { deleted: number; done: boolean },
         Name
       >;
       completeSetupStep: FunctionReference<
@@ -290,20 +273,15 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "action",
         "internal",
         {
-          caller: { holder: string; organization: string };
           connection: string;
-          grant: {
-            immutableId?: string;
-            instance: string;
-            permission: string;
-            resourceType: string;
-          };
+          grant: { instance: string; permission: string; resourceType: string };
           job: {
             environment: string | null;
             idToken: string | null;
             repository: { id: string; name: string; owner: string };
             step: "context" | "build" | "deploy";
           };
+          organization: string;
         },
         | {
             expiresAt: number | null;
@@ -553,8 +531,8 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "action",
         "internal",
         {
-          caller: { holder: string; organization: string };
           connection: string;
+          organization: string;
           spec: { board: string; description?: string; title: string };
         },
         | {
@@ -586,11 +564,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       get: FunctionReference<
         "action",
         "internal",
-        {
-          caller: { holder: string; organization: string };
-          connection: string;
-          id: string;
-        },
+        { connection: string; id: string; organization: string },
         | {
             resource: {
               assignee: string | null;
@@ -613,8 +587,8 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "action",
         "internal",
         {
-          caller: { holder: string; organization: string };
           connection: string;
+          organization: string;
           parent: { board: string };
         },
         | {
@@ -637,14 +611,19 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       remove: FunctionReference<
         "action",
         "internal",
-        {
-          caller: { holder: string; organization: string };
-          connection: string;
-          id: string;
-        },
+        { connection: string; id: string; organization: string },
         | { status: "removed" }
         | { status: "missing" }
         | { reason: string; status: "personNeeded"; url: string }
+        | { reason: string; status: "refused" },
+        Name
+      >;
+      resolve: FunctionReference<
+        "action",
+        "internal",
+        { connection: string; name: string; organization: string },
+        | { immutableId: string; status: "resolved" }
+        | { status: "not_found" }
         | { reason: string; status: "refused" },
         Name
       >;
@@ -652,10 +631,10 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "action",
         "internal",
         {
-          caller: { holder: string; organization: string };
           changes: { description?: string; status?: string; title?: string };
           connection: string;
           id: string;
+          organization: string;
         },
         | {
             resource: {
