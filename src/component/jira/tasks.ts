@@ -1,7 +1,5 @@
-import type { Infer } from "convex/values";
 import { Option, Schema, type Effect } from "effect";
 import { reachIncludes, type SystemResolveResult } from "jive-abstract-connector";
-import type { taskBoard } from "jive-resource-provider-task-board";
 import { jiraPath } from "./apiPath";
 import { decoded, isMissing, succeeded, unexpected } from "./answers";
 import { found as foundBoard } from "./boards";
@@ -10,9 +8,22 @@ import { jiraFailed, type JiraFailure } from "./failure";
 import { JiraHttp, type JiraToken } from "./http/interface";
 import { boardId, numericIdOf, projectKeyOf, taskId, taskKeyFromIssueKey, taskKeyOf, type Parts, type TaskKey } from "./keys";
 
-export type Task = Infer<typeof taskBoard.resourceTypes.task.resource>;
 /** What a task has null for where Jira has nothing. */
 const encodeOpen = Schema.encodeSync(Schema.Struct({ description: Schema.OptionFromNullOr(Schema.String), assignee: Schema.OptionFromNullOr(Schema.String) }));
+
+type OpenTaskFields = ReturnType<typeof encodeOpen>;
+
+export interface Task {
+  readonly id: string;
+  readonly key: string;
+  readonly board: string;
+  readonly title: string;
+  readonly status: string;
+  readonly description: OpenTaskFields["description"];
+  readonly assignee: OpenTaskFields["assignee"];
+  readonly url: string;
+  readonly updatedAt: number;
+}
 
 /** Only what a task shows is asked for, so nothing else of an issue leaves Jira. */
 const FIELDS = "summary,description,status,assignee,updated";

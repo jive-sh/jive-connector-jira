@@ -1,8 +1,8 @@
 import { Option, Record as Rec } from "effect";
 import { connectionOptionsOf, defineConnector, segmentedId } from "jive-abstract-connector";
 import { taskBoard } from "jive-resource-provider-task-board";
+import { atlassianAddressesOf } from "../core/jira";
 import { jiraIdentity } from "../identity";
-import { ATLASSIAN } from "./jira/http/impl";
 import type { JiraToken } from "./jira/http/interface";
 import { jiraSystem } from "./jira/system";
 
@@ -41,9 +41,6 @@ const setting = (name: "JIRA_API_URL" | "JIRA_AUTH_URL" | "REQUIRE_ACCOUNT_ACTIV
 export const connector: ReturnType<typeof defineConnector<readonly [typeof readOnlyTaskBoard], JiraToken>> = defineConnector({
   providers: [readOnlyTaskBoard],
   connectionOptions: connectionOptionsOf(jiraIdentity.signIn),
-  system: jiraSystem(() => ({
-    api: Option.getOrElse(setting("JIRA_API_URL"), () => ATLASSIAN.api),
-    auth: Option.getOrElse(setting("JIRA_AUTH_URL"), () => ATLASSIAN.auth),
-  })),
+  system: jiraSystem(() => atlassianAddressesOf({ maybeApiUrl: setting("JIRA_API_URL"), maybeAuthUrl: setting("JIRA_AUTH_URL") })),
   requireAccountActivation: () => Option.contains(setting("REQUIRE_ACCOUNT_ACTIVATION"), "true"),
 });
