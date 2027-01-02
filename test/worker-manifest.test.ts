@@ -23,10 +23,13 @@ import {
 
 const FORBIDDEN_MANIFEST_KEYS = ["bindings", "scriptName", "entrypoint", "readinessPath", "additionalModules"] as const;
 const IMPORT_SPECIFIER_PATTERN = /(?:from\s+|import\s*\(\s*|import\s+)["']([^"']+)["']/g;
+const COMMENT_PATTERN = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
+
+const stripComments = (source: string): string => source.replaceAll(COMMENT_PATTERN, "");
 
 const importSpecifiersOf = (source: string): ReadonlyArray<string> => {
   const specifiers: Array<string> = [];
-  for (const match of source.matchAll(IMPORT_SPECIFIER_PATTERN)) {
+  for (const match of stripComments(source).matchAll(IMPORT_SPECIFIER_PATTERN)) {
     const maybeSpecifier = Arr.get(match, 1);
     if (Option.isSome(maybeSpecifier)) specifiers.push(maybeSpecifier.value);
   }
@@ -137,7 +140,7 @@ describe("runtime-neutral module boundary", () => {
 
     for (const envFreePath of ["../src/worker-manifest.ts", "../src/core/jira.ts"] as const) {
       const source = await Bun.file(new URL(envFreePath, import.meta.url)).text();
-      expect(source.includes("process.env")).toBe(false);
+      expect(stripComments(source).includes("process.env")).toBe(false);
     }
   });
 });

@@ -2,7 +2,7 @@ import { Option } from "effect";
 
 /**
  * Runtime-neutral Jira core helpers shared by the Convex adapter and the upcoming Cloudflare Dynamic Worker
- * (`jive-abstract-connector#33`). Contains zero `convex/*` imports and zero `process.env` reads.
+ * (`jive-abstract-connector#33`). Contains zero `convex/*` imports and reads no environment variables directly.
  */
 
 export const ATLASSIAN_API_URL = "https://api.atlassian.com";
@@ -13,16 +13,15 @@ export interface AtlassianAddresses {
   readonly auth: string;
 }
 
-export const ATLASSIAN_PRODUCTION_ADDRESSES: AtlassianAddresses = {
-  api: ATLASSIAN_API_URL,
-  auth: ATLASSIAN_AUTH_URL,
-};
+export const ATLASSIAN_PRODUCTION_ADDRESSES: AtlassianAddresses = { api: ATLASSIAN_API_URL, auth: ATLASSIAN_AUTH_URL };
 
 export interface ServerOAuthClient {
   readonly clientId: string;
   readonly clientSecret: string;
   readonly redirectUri: string;
 }
+
+const nonEmpty = (maybeValue: Option.Option<string>): Option.Option<string> => Option.filter(maybeValue, (value) => value !== "");
 
 /** Resolves explicit Atlassian API/auth base URLs, defaulting to production `api.atlassian.com` and `auth.atlassian.com`. */
 export const atlassianAddressesOf = ({
@@ -57,9 +56,9 @@ export const serverOAuthClientFrom = ({
   readonly maybeRedirectUri: Option.Option<string>;
 }): Option.Option<ServerOAuthClient> =>
   Option.all({
-    clientId: Option.filter(maybeClientId, (value) => value !== ""),
-    clientSecret: Option.filter(maybeClientSecret, (value) => value !== ""),
-    redirectUri: Option.flatMap(Option.filter(maybeRedirectUri, (value) => value !== ""), callbackAddressOf),
+    clientId: nonEmpty(maybeClientId),
+    clientSecret: nonEmpty(maybeClientSecret),
+    redirectUri: Option.flatMap(nonEmpty(maybeRedirectUri), callbackAddressOf),
   });
 
 /** Redacts any non-empty secret substrings from a text value before surfacing diagnostics. */
