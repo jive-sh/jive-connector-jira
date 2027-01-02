@@ -1,17 +1,15 @@
 import { Effect, Layer, Option, pipe } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { ATLASSIAN_PRODUCTION_ADDRESSES, type AtlassianAddresses } from "../../../core/jira";
 import { OAUTH_CLIENT_ID } from "../../../oauth-app";
 import { JiraFailure, jiraFailed } from "../failure";
 import { JiraHttp, type ApiRequest, type IJiraHttp, type JiraAnswer } from "./interface";
 
 const TIMEOUT = "20 seconds";
 
-export interface AtlassianAddresses {
-  readonly api: string;
-  readonly auth: string;
-}
+export type { AtlassianAddresses };
 
-export const ATLASSIAN: AtlassianAddresses = { api: "https://api.atlassian.com", auth: "https://auth.atlassian.com" };
+export const ATLASSIAN: AtlassianAddresses = ATLASSIAN_PRODUCTION_ADDRESSES;
 
 /** An address a token may be sent to: HTTPS, or this machine, where tests serve a fake. */
 export const mayReceiveToken = (address: string): boolean => {
