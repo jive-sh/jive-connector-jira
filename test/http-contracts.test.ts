@@ -86,8 +86,7 @@ const serverCallback = () => {
   return JSON.stringify({ code: CODE, verifier: VERIFIER, redirectUri: serverOAuth.redirectUri });
 };
 
-const due = (id: string) =>
-  t.run(({ db }) => db.patch(Option.getOrThrow(Option.fromNullOr(db.normalizeId("connections", id))), { expiresAt: Date.now() - 1 }));
+const due = (id: string) => t.run(({ db }) => db.patch(Option.getOrThrow(Option.fromNullOr(db.normalizeId("connections", id))), { expiresAt: Date.now() - 1 }));
 
 const secrets = () => [CODE, VERIFIER, serverOAuth.clientSecret, "access-token-", "refresh-token-", JIRA_WROTE];
 const oauthForm = Schema.decodeSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)));
